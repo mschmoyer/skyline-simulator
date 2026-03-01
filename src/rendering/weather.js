@@ -28,6 +28,13 @@ export class WeatherSystem {
 
     // Intensity: 0 during clear/transition-out, 1 during full weather
     this.intensity = 0;
+
+    // Rainbow state — appears after rain clears
+    this._rainbowTimer = 0;       // counts down during display
+    this._rainbowActive = false;
+    this._rainbowFade = 0;        // 0-1 fade in/out
+    this._prevState = 'clear';    // track previous weather to detect rain->clear
+    this._rainbowDuration = 18;   // seconds visible
   }
 
   _initClouds() {
@@ -84,11 +91,19 @@ export class WeatherSystem {
       }
 
       if (progress >= 1) {
+        this._prevState = this.state;
         this.state = this.nextState;
         this.transitioning = false;
         this.stateTimer = 0;
         this.stateDuration = 60 + Math.random() * 60;
         this.intensity = this.state === 'clear' ? 0 : 1;
+
+        // Trigger rainbow when rain clears
+        if (this._prevState === 'rain' && (this.state === 'clear' || this.state === 'cloudy')) {
+          this._rainbowActive = true;
+          this._rainbowTimer = this._rainbowDuration;
+          this._rainbowFade = 0;
+        }
       }
     }
 
@@ -105,6 +120,26 @@ export class WeatherSystem {
     }
     if (activeWeather === 'snow' || this.snowflakes.length > 0) {
       this._updateSnow(dt, activeWeather === 'snow');
+    }
+
+    // Rainbow update
+    if (this._rainbowActive) {
+      this._rainbowTimer -= dt;
+      // Fade in over 2s, fade out over 3s at the end
+      const fadeInDur = 2;
+      const fadeOutDur = 3;
+      const elapsed = this._rainbowDuration - this._rainbowTimer;
+      if (elapsed < fadeInDur) {
+        this._rainbowFade = elapsed / fadeInDur;
+      } else if (this._rainbowTimer < fadeOutDur) {
+        this._rainbowFade = Math.max(0, this._rainbowTimer / fadeOutDur);
+      } else {
+        this._rainbowFade = 1;
+      }
+      if (this._rainbowTimer <= 0) {
+        this._rainbowActive = false;
+        this._rainbowFade = 0;
+      }
     }
   }
 
@@ -269,6 +304,11 @@ export class WeatherSystem {
     if (this.snowflakes.length > 0) {
       this._renderSnow(ctx, canvas);
     }
+
+    // Rainbow arc after rain
+    if (this._rainbowActive && this._rainbowFade > 0.01) {
+      this._renderRainbow(ctx, canvas);
+    }
   }
 
   _renderClouds(ctx, canvas) {
@@ -369,6 +409,38 @@ export class WeatherSystem {
         ctx.arc(flake.x - flake.size * 0.2, flake.y - flake.size * 0.2, flake.size * 0.3, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+
+    ctx.restore();
+  }
+
+  _renderRainbow(ctx, canvas) {
+    const alpha = this._rainbowFade * 0.25;
+    const cx = canvas.width * 0.55;
+    const cy = canvas.height * 0.65;
+    const baseRadius = Math.min(canvas.width, canvas.height) * 0.45;
+
+    // ROYGBIV bands from outer to inner
+    const bands = [
+      'rgba(255, 0, 0,',     // red
+      'rgba(255, 127, 0,',   // orange
+      'rgba(255, 255, 0,',   // yellow
+      'rgba(0, 255, 0,',     // green
+      'rgba(0, 0, 255,',     // blue
+      'rgba(75, 0, 130,',    // indigo
+      'rgba(148, 0, 211,',   // violet
+    ];
+
+    const bandWidth = 6;
+    ctx.save();
+
+    for (let i = 0; i < bands.length; i++) {
+      const r = baseRadius - i * bandWidth;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, Math.PI, 0); // upper half arc
+      ctx.strokeStyle = `${bands[i]}${alpha})`;
+      ctx.lineWidth = bandWidth;
+      ctx.stroke();
     }
 
     ctx.restore();

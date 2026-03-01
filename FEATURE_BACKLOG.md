@@ -349,6 +349,81 @@
 
 ---
 
+## P0 -- UI Simplification (New)
+
+### P0-015: Simplified Building Toolbar
+**Status:** TODO
+**Description:** Replace the tabbed Buildings/Decorations panel with a SINGLE horizontal scrollable bar. Show only unlocked items (no locked padlocks). Mix buildings and decorations in one row. Increase button size from 50x50px to 70x70px. Increase cost text to 14px+. When new buildings unlock at tier thresholds, animate them sliding into the bar with a sparkle effect. Remove the tab concept entirely. A 4-year-old cannot read or understand tabs — showing only what they can USE removes decision paralysis.
+**Tasks:**
+- [ ] Remove Buildings/Decorations tab system
+- [ ] Merge building and decoration buttons into a single scrollable row
+- [ ] Show only unlocked items (hide locked buildings entirely)
+- [ ] Increase button size to 70x70px minimum
+- [ ] Increase emoji size to 28px+, cost text to 14px+
+- [ ] Add slide-in animation when new buildings unlock at tier thresholds
+- [ ] Add sparkle effect on newly unlocked buttons
+- [ ] Test on mobile touch targets (minimum 48px accessible)
+
+### P0-016: Building Inspector Info Bubble
+**Status:** TODO
+**Description:** Replace the current "tap building = instant upgrade" pattern with a tap-to-inspect bubble. Single tap shows a kid-friendly info bubble above the building: large building emoji, level shown as stars (not numbers), income shown as coin icons, upgrade cost with a big green UP arrow button. Tapping the arrow upgrades. Tapping elsewhere dismisses. All visual — no text reading required. This also surfaces utility coverage, zone info, and happiness contribution in context. Supersedes P2-005 (Tooltip/Info Panel) with a 4-year-old-friendly redesign.
+**Tasks:**
+- [ ] Change tap-on-building behavior from instant upgrade to showing info bubble
+- [ ] Create DOM-based info bubble component in #ui-overlay
+- [ ] Position bubble above building using gridToScreen coordinates + camera transform
+- [ ] Show: building emoji (large), stars for level, coin icons for income, upgrade cost
+- [ ] Big green UP arrow button triggers upgrade
+- [ ] Show utility coverage icons (lightning/water) if applicable
+- [ ] Show zone color indicator
+- [ ] Tap elsewhere to dismiss
+- [ ] Fade + shrink dismiss animation
+- [ ] Mobile-friendly touch targets
+
+### P0-017: City Stats Dashboard
+**Status:** TODO
+**Description:** Add a "My City" button (house emoji) that opens a full-screen overlay with visual city stats. Happiness shown as an animated smiley face. Population as people icons (1 per 10 people). Zone balance as three colored proportional blocks. Income as a visual coin pile. Utility coverage as lightning bolt and water drop fill bars. Tier as a trophy icon. All visual, no text labels needed. Teaches cause-and-effect to kids and gives parents something to look at.
+**Tasks:**
+- [ ] Add "My City" button to top-right corner of HUD
+- [ ] Create full-screen overlay component
+- [ ] Animated happiness smiley face (size/expression changes with happiness)
+- [ ] Population icon row (1 person icon per 10 population)
+- [ ] Zone balance proportional bar (three colored blocks)
+- [ ] Income coin pile visualization
+- [ ] Utility coverage fill bars (lightning bolt, water drop)
+- [ ] Tier trophy icon (visual progression)
+- [ ] Close button (big X)
+- [ ] Smooth open/close animations
+
+### P0-018: Bulldoze Mode Tool
+**Status:** TODO
+**Description:** Add an explicit bulldoze mode toggle button (wrecking ball emoji) to the toolbar. When active: cursor overlay turns red, tapping building/decoration shows 2-second countdown ring, cancel button appears to exit mode. Show refund amount on countdown ring. Also adds missing decoration removal support (currently only buildings can be removed). Fixes a gap in the current demolish system which is completely hidden behind long-press.
+**Tasks:**
+- [ ] Add bulldoze toggle button to toolbar
+- [ ] Bulldoze mode cursor overlay (red tint)
+- [ ] 2-second countdown ring on tap (shorter than current 3s since explicitly in bulldoze mode)
+- [ ] Show refund amount during countdown
+- [ ] Cancel button to exit bulldoze mode
+- [ ] Add Grid.removeDecoration() method
+- [ ] Add Game.demolishDecoration() method with refund
+- [ ] Recompute autoRoads after decoration removal
+- [ ] Crumble animation + dust particles for decorations
+- [ ] Auto-exit bulldoze mode after 10 seconds of inactivity
+
+### P0-019: Simplified HUD
+**Status:** TODO
+**Description:** Consolidate the cluttered top-left HUD. Make coin counter bigger (28px+). Combine population + happiness + tier into a compact row of 3 icons that expand to City Stats Dashboard on tap. Move audio toggles into pause menu. Replace static instructions with context-sensitive hints that auto-rotate and fade. Remove standalone time-of-day display (the visual day/night cycle communicates time).
+**Tasks:**
+- [ ] Enlarge coin counter to 28px+ font
+- [ ] Compact city health indicator (3 icons: people, smiley, trophy)
+- [ ] Tap compact indicator to open City Stats Dashboard
+- [ ] Move audio toggle buttons to pause menu
+- [ ] Remove static instructions panel
+- [ ] Add context-sensitive hint system (auto-rotating tips based on game state)
+- [ ] Remove top-center time-of-day text display
+- [ ] Ensure all HUD elements work at different screen sizes
+
+---
+
 ## P2 -- Nice to Have
 
 ### P2-001: PS5 DualSense Support
@@ -519,6 +594,16 @@ P1-001 (Day/Night)
 P1-003 (Decorations)
   └── P0-009 (Auto-Roads) -- auto-roads replace manual roads
   └── P0-013 (Happiness) -- decorations are a major happiness source
+
+P0-015 (Simplified Toolbar)
+  └── P0-016 (Building Inspector) -- inspector changes tap behavior, toolbar changes layout
+  └── P0-018 (Bulldoze Mode) -- bulldoze button lives in the new toolbar
+
+P0-016 (Building Inspector)
+  └── P0-017 (City Stats Dashboard) -- inspector links to dashboard for detailed stats
+
+P0-017 (City Stats Dashboard)
+  └── P0-019 (Simplified HUD) -- compact HUD icons tap through to dashboard
 ```
 
 ---
@@ -564,8 +649,15 @@ P1-003 (Decorations)
 24. P2-006: Cloud Layer
 25. P2-001: PS5 DualSense Support
 
-**Sprint 8 -- Extra Polish:**
-26. P2-007: Particle Polish
-27. P2-011: Photo Mode
-28. P2-013: Tiny People/Life (partially covered by P0-012 citizens -- extend with park bench sitting, pool swimming, etc.)
-29. P2-012: Building Variety
+**Sprint 8 -- UI Simplification (NEW — DO THIS NEXT):**
+26. P0-015: Simplified Building Toolbar (foundation for all UI changes)
+27. P0-016: Building Inspector Info Bubble (changes core tap interaction)
+28. P0-018: Bulldoze Mode Tool (new toolbar tool + decoration removal)
+29. P0-017: City Stats Dashboard (visual stats overlay)
+30. P0-019: Simplified HUD (consolidate top-left, context hints)
+
+**Sprint 9 -- Extra Polish:**
+31. P2-007: Particle Polish
+32. P2-011: Photo Mode
+33. P2-013: Tiny People/Life (partially covered by P0-012 citizens -- extend with park bench sitting, pool swimming, etc.)
+34. P2-012: Building Variety

@@ -6,6 +6,8 @@ export class AutoRoadSystem {
     this.roads = Array.from({ length: grid.height }, () =>
       Array.from({ length: grid.width }, () => null)
     );
+    // Starter roads that persist through recomputes
+    this.starterRoads = [];
     // Tiny pixel cars
     this.cars = [];
     this.carSpawnTimer = 0;
@@ -39,13 +41,27 @@ export class AutoRoadSystem {
     // Pass 2: connect separate building clusters with straight corridors
     this._connectClusters();
 
-    // Pass 3: assign road types based on neighbor directions
+    // Pass 3: restore starter roads on empty, non-building tiles
+    for (const pos of this.starterRoads) {
+      if (pos.x >= 0 && pos.x < width && pos.y >= 0 && pos.y < height) {
+        if (!this.grid.cells[pos.y][pos.x] && !this.roads[pos.y][pos.x]) {
+          this._placeRoad(pos.x, pos.y);
+        }
+      }
+    }
+
+    // Pass 4: assign road types based on neighbor directions
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         if (!this.roads[y][x]) continue;
         this.roads[y][x].type = this._determineRoadType(x, y);
       }
     }
+  }
+
+  // Set starter roads — a cross pattern to guide initial building placement
+  setStarterRoads(positions) {
+    this.starterRoads = positions;
   }
 
   _placeRoad(x, y) {

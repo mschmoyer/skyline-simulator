@@ -13,9 +13,9 @@ export class Camera {
     this.targetY = 0;
 
     // Zoom — start fully zoomed in, allow even closer
-    this.zoom = 2.0;
-    this.targetZoom = 2.0;
-    this.minZoom = 0.4;
+    this.zoom = 1.5;
+    this.targetZoom = 1.5;
+    this.minZoom = 0.25;
     this.maxZoom = 3.5;
     this.zoomStep = 0.15;
 
@@ -114,6 +114,34 @@ export class Camera {
     this.x += (this.targetX - this.x) * t;
     this.y += (this.targetY - this.y) * t;
     this.zoom += (this.targetZoom - this.zoom) * t;
+
+    // Camera shake decay — "Buttons" Boris
+    if (this.shakeTimer > 0) {
+      this.shakeTimer -= dt;
+      if (this.shakeTimer <= 0) {
+        this.shakeOffsetX = 0;
+        this.shakeOffsetY = 0;
+        this.shakeTimer = 0;
+      } else {
+        const intensity = this.shakeTimer / this.shakeDuration;
+        this.shakeOffsetX = Math.sin(Date.now() * 0.05) * this.shakeAmp * intensity;
+        this.shakeOffsetY = Math.cos(Date.now() * 0.07) * this.shakeAmp * intensity;
+      }
+    }
+  }
+
+  // Brief screen shake for tactile feedback — "Buttons" Boris
+  shake(amplitude = 2, duration = 0.2) {
+    this.shakeAmp = amplitude;
+    this.shakeDuration = duration;
+    this.shakeTimer = duration;
+    this.shakeOffsetX = 0;
+    this.shakeOffsetY = 0;
+  }
+
+  // Get current shake offset for rendering — "Buttons" Boris
+  getShakeOffset() {
+    return { x: this.shakeOffsetX || 0, y: this.shakeOffsetY || 0 };
   }
 
   _clampTarget() {

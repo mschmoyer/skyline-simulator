@@ -26,6 +26,14 @@ export class AudioManager {
     this.citizenAmbientNodes = null;  // { source, filter, gain }
     this.rainAmbientNodes = null;     // { source, filter, gain }
 
+    // City ambience layers — "Beats" Benny: wind, birds/crickets, traffic
+    this._windAmbient = null;       // { source, filter, gain }
+    this._natureAmbient = null;     // { source, filter, gain } — birds or crickets
+    this._trafficAmbient = null;    // { source, filter, gain }
+    this._isNightAmbient = false;   // track day/night to swap nature sounds
+    this._lastBuildingCount = 0;    // avoid redundant updates
+    this._ambientUpdateTimer = 0;   // throttle ambient updates
+
     // Sound variety state — "Pixel" Pete: prevent audio fatigue
     this._placeVariant = 0;
     this._fireworkVariant = 0;
@@ -107,6 +115,16 @@ export class AudioManager {
       case 'happinessChime':      this._playHappinessChime();           break;
       case 'shutter':             this._playShutter();                  break;
       case 'menuSelect':          this._playMenuSelect();               break;
+      case 'toolSwitch':          this._playToolSwitch();               break;
+      case 'bulldoze':            this._playBulldoze();                 break;
+      case 'inspect':             this._playInspect();                  break;
+      case 'dashboardOpen':       this._playDashboardOpen();            break;
+      case 'dashboardClose':      this._playDashboardClose();           break;
+      case 'toast':               this._playToast();                    break;
+      case 'bonk':                this._playBonk();                    break;
+      case 'rocketLaunch':        this._playRocketLaunch();             break;
+      case 'shootingStar':        this._playShootingStar();             break;
+      case 'tierUnlock':          this._playTierUnlock(params.tier || 2); break;
     }
   }
 
@@ -482,6 +500,24 @@ export class AudioManager {
     g2.connect(this.sfxGain);
     osc2.start(t + 0.12);
     osc2.stop(t + 0.32);
+  }
+
+  // ─── BONK: Gentle thud for failed placement — "Buttons" Boris ──
+
+  _playBonk() {
+    const t = this._now();
+    // Soft low thump — not punishing, just a gentle "nope"
+    const osc = this._osc('sine', 150);
+    const g = this._gain(0);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.12, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    osc.frequency.setValueAtTime(150, t);
+    osc.frequency.exponentialRampToValueAtTime(80, t + 0.1);
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.2);
   }
 
   // ─── SELECT: Soft click ─────────────────────────────────────────
@@ -1191,6 +1227,527 @@ export class AudioManager {
     hg.connect(this.sfxGain);
     harm.start(t);
     harm.stop(t + 0.08);
+  }
+
+  // ─── TOOL SWITCH: Soft click/mode change — like toggling a light switch ──
+  // "Beats" Benny: COOL GREY shifting to POWDER BLUE. A gentle mode shift.
+
+  _playToolSwitch() {
+    const t = this._now();
+
+    // Soft click — short sine with quick pitch drop
+    const click = this._osc('sine', 900);
+    click.frequency.exponentialRampToValueAtTime(600, t + 0.04);
+    const cg = this._gain(0);
+    cg.gain.setValueAtTime(0.001, t);
+    cg.gain.linearRampToValueAtTime(0.1, t + 0.005);
+    cg.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+    click.connect(cg);
+    cg.connect(this.sfxGain);
+    click.start(t);
+    click.stop(t + 0.08);
+
+    // Tiny airy puff — filtered noise for texture
+    const noise = this._noiseSource(0.03);
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.value = 3000;
+    hp.Q.value = 0.8;
+    const ng = this._gain(0);
+    ng.gain.setValueAtTime(0.001, t);
+    ng.gain.linearRampToValueAtTime(0.04, t + 0.004);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.025);
+    noise.connect(hp);
+    hp.connect(ng);
+    ng.connect(this.sfxGain);
+    noise.start(t);
+    noise.stop(t + 0.03);
+  }
+
+  // ─── BULLDOZE: Gentle crumble — softer than demolish, kid-friendly ──
+  // "Beats" Benny: SOFT TERRACOTTA. Like a sandcastle being gently swept away.
+
+  _playBulldoze() {
+    const t = this._now();
+
+    // Gentle descending tone — softer and shorter than demolish
+    const fall = this._osc('triangle', 220);
+    fall.frequency.exponentialRampToValueAtTime(100, t + 0.25);
+    const fg = this._gain(0);
+    fg.gain.setValueAtTime(0.001, t);
+    fg.gain.linearRampToValueAtTime(0.08, t + 0.02);
+    fg.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    fall.connect(fg);
+    fg.connect(this.sfxGain);
+    fall.start(t);
+    fall.stop(t + 0.35);
+
+    // Soft sandy swoosh — very gentle filtered noise
+    const noise = this._noiseSource(0.3);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 350;
+    lp.frequency.exponentialRampToValueAtTime(100, t + 0.3);
+    lp.Q.value = 0.4;
+    const ng = this._gain(0);
+    ng.gain.setValueAtTime(0.001, t + 0.01);
+    ng.gain.linearRampToValueAtTime(0.04, t + 0.06);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    noise.connect(lp);
+    lp.connect(ng);
+    ng.connect(this.sfxGain);
+    noise.start(t);
+    noise.stop(t + 0.35);
+
+    // Two tiny pebble taps
+    const taps = [0.1, 0.18];
+    taps.forEach((d) => {
+      const tap = this._osc('sine', 250 + Math.random() * 100);
+      tap.frequency.exponentialRampToValueAtTime(100, t + d + 0.03);
+      const tg = this._gain(0);
+      const tapTime = t + d;
+      tg.gain.setValueAtTime(0.001, tapTime);
+      tg.gain.linearRampToValueAtTime(0.025, tapTime + 0.004);
+      tg.gain.exponentialRampToValueAtTime(0.001, tapTime + 0.04);
+      tap.connect(tg);
+      tg.connect(this.sfxGain);
+      tap.start(tapTime);
+      tap.stop(tapTime + 0.06);
+    });
+  }
+
+  // ─── INSPECT: Soft chime — curious, informational ──────────────────
+  // "Beats" Benny: PALE GOLD. Like tapping a tiny crystal bell.
+
+  _playInspect() {
+    const t = this._now();
+
+    // Clear bell tone — sine at a bright but gentle frequency
+    const bell = this._osc('sine', 1047); // C6
+    const bg = this._gain(0);
+    bg.gain.setValueAtTime(0.001, t);
+    bg.gain.linearRampToValueAtTime(0.1, t + 0.008);
+    bg.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    bell.connect(bg);
+    bg.connect(this.sfxGain);
+    bell.start(t);
+    bell.stop(t + 0.4);
+
+    // Harmonic fifth above — adds bell-like quality
+    const fifth = this._osc('sine', 1568); // G6
+    const fg = this._gain(0);
+    fg.gain.setValueAtTime(0.001, t + 0.005);
+    fg.gain.linearRampToValueAtTime(0.04, t + 0.015);
+    fg.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    fifth.connect(fg);
+    fg.connect(this.sfxGain);
+    fifth.start(t);
+    fifth.stop(t + 0.35);
+  }
+
+  // ─── DASHBOARD OPEN: Subtle whoosh — like opening a scroll ─────────
+  // "Beats" Benny: IVORY fading to PARCHMENT. Soft paper unfolding.
+
+  _playDashboardOpen() {
+    const t = this._now();
+
+    // Rising filtered noise swoosh
+    const noise = this._noiseSource(0.2);
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 600;
+    bp.frequency.linearRampToValueAtTime(2000, t + 0.15);
+    bp.Q.value = 1.2;
+    const ng = this._gain(0);
+    ng.gain.setValueAtTime(0.001, t);
+    ng.gain.linearRampToValueAtTime(0.05, t + 0.08);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.sfxGain);
+    noise.start(t);
+    noise.stop(t + 0.25);
+
+    // Soft rising tone to give it direction
+    const rise = this._osc('sine', 400);
+    rise.frequency.exponentialRampToValueAtTime(700, t + 0.12);
+    const rg = this._gain(0);
+    rg.gain.setValueAtTime(0.001, t);
+    rg.gain.linearRampToValueAtTime(0.06, t + 0.04);
+    rg.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    rise.connect(rg);
+    rg.connect(this.sfxGain);
+    rise.start(t);
+    rise.stop(t + 0.18);
+  }
+
+  // ─── DASHBOARD CLOSE: Reverse whoosh — settling back down ──────────
+  // "Beats" Benny: PARCHMENT fading to IVORY. Softly closing the book.
+
+  _playDashboardClose() {
+    const t = this._now();
+
+    // Descending filtered noise swoosh
+    const noise = this._noiseSource(0.18);
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 2000;
+    bp.frequency.exponentialRampToValueAtTime(500, t + 0.15);
+    bp.Q.value = 1.2;
+    const ng = this._gain(0);
+    ng.gain.setValueAtTime(0.001, t);
+    ng.gain.linearRampToValueAtTime(0.04, t + 0.05);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.sfxGain);
+    noise.start(t);
+    noise.stop(t + 0.22);
+
+    // Soft descending tone
+    const fall = this._osc('sine', 650);
+    fall.frequency.exponentialRampToValueAtTime(350, t + 0.12);
+    const fg = this._gain(0);
+    fg.gain.setValueAtTime(0.001, t);
+    fg.gain.linearRampToValueAtTime(0.05, t + 0.03);
+    fg.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    fall.connect(fg);
+    fg.connect(this.sfxGain);
+    fall.start(t);
+    fall.stop(t + 0.17);
+  }
+
+  // ─── TOAST: Very subtle ding — tiny milestone notification ─────────
+  // "Beats" Benny: SOFT PEACH. Like a single drop of sunshine hitting glass.
+
+  _playToast() {
+    const t = this._now();
+
+    // Single gentle high tone — much subtler than milestone fanfare
+    const ding = this._osc('sine', 880); // A5
+    const dg = this._gain(0);
+    dg.gain.setValueAtTime(0.001, t);
+    dg.gain.linearRampToValueAtTime(0.07, t + 0.006);
+    dg.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+    ding.connect(dg);
+    dg.connect(this.sfxGain);
+    ding.start(t);
+    ding.stop(t + 0.3);
+
+    // Ghost overtone for warmth
+    const ghost = this._osc('sine', 1760); // A6
+    const gg = this._gain(0);
+    gg.gain.setValueAtTime(0.001, t + 0.005);
+    gg.gain.linearRampToValueAtTime(0.02, t + 0.012);
+    gg.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    ghost.connect(gg);
+    gg.connect(this.sfxGain);
+    ghost.start(t + 0.005);
+    ghost.stop(t + 0.25);
+  }
+
+  // ─── ROCKET LAUNCH: Whooshing ascent with rumble and sparkle ─────
+  // "Beats" Benny: VERMILLION to TANGERINE to WHITE. Pure vertical joy.
+
+  _playRocketLaunch() {
+    const t = this._now();
+
+    // Low rumble — the launchpad shaking
+    const rumble = this._osc('triangle', 60);
+    rumble.frequency.exponentialRampToValueAtTime(40, t + 0.8);
+    const rg = this._gain(0);
+    rg.gain.setValueAtTime(0.001, t);
+    rg.gain.linearRampToValueAtTime(0.12, t + 0.1);
+    rg.gain.setValueAtTime(0.1, t + 0.5);
+    rg.gain.exponentialRampToValueAtTime(0.001, t + 1.0);
+    rumble.connect(rg);
+    rg.connect(this.sfxGain);
+    rumble.start(t);
+    rumble.stop(t + 1.1);
+
+    // Rising whoosh — filtered noise sweeping upward
+    const whoosh = this._noiseSource(1.2);
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 400;
+    bp.frequency.exponentialRampToValueAtTime(3000, t + 0.8);
+    bp.Q.value = 0.8;
+    const wg = this._gain(0);
+    wg.gain.setValueAtTime(0.001, t);
+    wg.gain.linearRampToValueAtTime(0.08, t + 0.15);
+    wg.gain.setValueAtTime(0.07, t + 0.6);
+    wg.gain.exponentialRampToValueAtTime(0.001, t + 1.1);
+    whoosh.connect(bp);
+    bp.connect(wg);
+    wg.connect(this.sfxGain);
+    whoosh.start(t);
+    whoosh.stop(t + 1.2);
+
+    // Rising tone — the rocket ascending
+    const rise = this._osc('sine', 200);
+    rise.frequency.exponentialRampToValueAtTime(800, t + 0.7);
+    rise.frequency.exponentialRampToValueAtTime(2000, t + 1.0);
+    const riG = this._gain(0);
+    riG.gain.setValueAtTime(0.001, t + 0.05);
+    riG.gain.linearRampToValueAtTime(0.08, t + 0.2);
+    riG.gain.exponentialRampToValueAtTime(0.001, t + 1.0);
+    rise.connect(riG);
+    riG.connect(this.sfxGain);
+    rise.start(t + 0.05);
+    rise.stop(t + 1.1);
+
+    // Sparkle trail — tiny high tones as it fades into sky
+    for (let i = 0; i < 4; i++) {
+      const st = t + 0.7 + i * 0.08;
+      const sparkle = this._osc('sine', 1800 + Math.random() * 1200);
+      const sg = this._gain(0);
+      sg.gain.setValueAtTime(0.001, st);
+      sg.gain.linearRampToValueAtTime(0.03, st + 0.01);
+      sg.gain.exponentialRampToValueAtTime(0.001, st + 0.15);
+      sparkle.connect(sg);
+      sg.connect(this.sfxGain);
+      sparkle.start(st);
+      sparkle.stop(st + 0.2);
+    }
+  }
+
+  // ─── SHOOTING STAR: Ethereal twinkle — barely there, magical ───────
+  // "Beats" Benny: SILVER STARDUST on MIDNIGHT INDIGO. A whispered wish.
+
+  _playShootingStar() {
+    const t = this._now();
+
+    // Quick descending shimmer — like a tiny bell falling through the sky
+    const shimmer = this._osc('sine', 2400);
+    shimmer.frequency.exponentialRampToValueAtTime(1200, t + 0.3);
+    const sg = this._gain(0);
+    sg.gain.setValueAtTime(0.001, t);
+    sg.gain.linearRampToValueAtTime(0.04, t + 0.02);
+    sg.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+
+    // Highpass to keep it airy and celestial
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 1000;
+    hp.Q.value = 0.3;
+
+    shimmer.connect(hp);
+    hp.connect(sg);
+    sg.connect(this.sfxGain);
+    shimmer.start(t);
+    shimmer.stop(t + 0.5);
+
+    // Ghost overtone — octave above, barely audible
+    const ghost = this._osc('sine', 3600);
+    ghost.frequency.exponentialRampToValueAtTime(2000, t + 0.25);
+    const gg = this._gain(0);
+    gg.gain.setValueAtTime(0.001, t + 0.01);
+    gg.gain.linearRampToValueAtTime(0.015, t + 0.03);
+    gg.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    ghost.connect(gg);
+    gg.connect(this.sfxGain);
+    ghost.start(t + 0.01);
+    ghost.stop(t + 0.4);
+  }
+
+  // ─── TIER UNLOCK: Ascending chime fanfare — new era begins ──────
+  // "Beats" Benny: DEEP AMBER rising to BRILLIANT GOLD. A door opening.
+
+  _playTierUnlock(tier) {
+    const t = this._now();
+    // Pitch scales with tier — higher tier = brighter, more notes
+    const basePitch = 1.0 + (tier - 2) * 0.15;
+
+    // Ascending pentatonic fanfare — more notes for higher tiers
+    const scale = [261.6, 329.6, 392.0, 523.3, 659.3];
+    const noteCount = Math.min(3 + tier, scale.length);
+    const spacing = 0.1;
+
+    for (let i = 0; i < noteCount; i++) {
+      const freq = scale[i] * basePitch;
+      const start = t + i * spacing;
+
+      // Main tone — triangle for warmth
+      const osc = this._osc('triangle', freq);
+      const g = this._gain(0);
+      g.gain.setValueAtTime(0.001, start);
+      g.gain.linearRampToValueAtTime(0.18, start + 0.02);
+      g.gain.setValueAtTime(0.15, start + 0.15);
+      g.gain.exponentialRampToValueAtTime(0.001, start + 0.4);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(start);
+      osc.stop(start + 0.45);
+
+      // Octave shimmer
+      const shim = this._osc('sine', freq * 2);
+      const sg = this._gain(0);
+      sg.gain.setValueAtTime(0.001, start + 0.01);
+      sg.gain.linearRampToValueAtTime(0.05, start + 0.03);
+      sg.gain.exponentialRampToValueAtTime(0.001, start + 0.35);
+      shim.connect(sg);
+      sg.connect(this.sfxGain);
+      shim.start(start + 0.01);
+      shim.stop(start + 0.4);
+    }
+
+    // Resolve chord at the end — warm major triad
+    const resolveTime = t + noteCount * spacing;
+    const chordFreqs = [scale[0] * basePitch, scale[1] * basePitch, scale[2] * basePitch];
+    chordFreqs.forEach((freq) => {
+      const osc = this._osc('sine', freq * 2);
+      const g = this._gain(0);
+      g.gain.setValueAtTime(0.001, resolveTime);
+      g.gain.linearRampToValueAtTime(0.08, resolveTime + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, resolveTime + 0.6);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(resolveTime);
+      osc.stop(resolveTime + 0.65);
+    });
+
+    // Sparkle dust at the end
+    for (let i = 0; i < 5; i++) {
+      const st = resolveTime + 0.05 + i * 0.05;
+      const sparkle = this._osc('sine', 1800 + Math.random() * 1500);
+      const spG = this._gain(0);
+      spG.gain.setValueAtTime(0.001, st);
+      spG.gain.linearRampToValueAtTime(0.03, st + 0.008);
+      spG.gain.exponentialRampToValueAtTime(0.001, st + 0.18);
+      sparkle.connect(spG);
+      spG.connect(this.sfxGain);
+      sparkle.start(st);
+      sparkle.stop(st + 0.22);
+    }
+  }
+
+  // ─── CITY AMBIENT SOUNDSCAPE: Layered ambient that scales with city size ──
+  // "Beats" Benny: The city BREATHES. Small town = SAGE GREEN wind and birds.
+  // Big city = add WARM SIENNA traffic hum. Night = DEEP INDIGO crickets.
+
+  updateCityAmbient(buildingCount, isNight) {
+    if (!this.ctx) return;
+    if (!this.sfxEnabled) return;
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+
+    // ── WIND: Always present, subtle filtered noise ──
+    if (!this._windAmbient) {
+      const duration = 10.0;
+      const noise = this._noiseSource(duration);
+      noise.loop = true;
+
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 400;
+      bp.Q.value = 0.3;
+
+      const g = this._gain(0);
+      const t = this._now();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.012, t + 3.0);
+
+      noise.connect(bp);
+      bp.connect(g);
+      g.connect(this.sfxGain);
+      noise.start(t);
+
+      this._windAmbient = { source: noise, filter: bp, gain: g };
+    }
+
+    // Adjust wind volume — slightly louder at night (more noticeable without traffic)
+    const windTarget = isNight ? 0.015 : 0.01;
+    const t = this._now();
+    this._windAmbient.gain.gain.linearRampToValueAtTime(windTarget, t + 1.0);
+
+    // ── NATURE: Birds (day) or crickets (night) ──
+    // Swap when day/night changes
+    if (this._isNightAmbient !== isNight) {
+      this._isNightAmbient = isNight;
+      // Fade out old nature sound
+      if (this._natureAmbient) {
+        try {
+          this._natureAmbient.gain.gain.linearRampToValueAtTime(0.0, t + 2.0);
+        } catch (_) { /* already done */ }
+        const oldNature = this._natureAmbient;
+        setTimeout(() => {
+          try { oldNature.source.stop(); } catch (_) { /* done */ }
+        }, 2500);
+        this._natureAmbient = null;
+      }
+    }
+
+    // Create nature layer if needed and city has buildings
+    if (!this._natureAmbient && buildingCount >= 1) {
+      const duration = 10.0;
+      const noise = this._noiseSource(duration);
+      noise.loop = true;
+
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+
+      if (isNight) {
+        // Crickets: higher frequency, narrow band, rhythmic feel
+        bp.frequency.value = 4000;
+        bp.Q.value = 4.0;
+      } else {
+        // Birds: mid-high frequency, wider band
+        bp.frequency.value = 2800;
+        bp.Q.value = 2.0;
+      }
+
+      const g = this._gain(0);
+      const natureGain = isNight ? 0.008 : 0.006;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(natureGain, t + 3.0);
+
+      noise.connect(bp);
+      bp.connect(g);
+      g.connect(this.sfxGain);
+      noise.start(t);
+
+      this._natureAmbient = { source: noise, filter: bp, gain: g };
+    }
+
+    // ── TRAFFIC HUM: Only for larger cities (8+ buildings) ──
+    if (buildingCount >= 8 && !this._trafficAmbient) {
+      const duration = 10.0;
+      const noise = this._noiseSource(duration);
+      noise.loop = true;
+
+      // Low rumble — distant traffic
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 200;
+      lp.Q.value = 0.5;
+
+      const g = this._gain(0);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.01, t + 4.0);
+
+      noise.connect(lp);
+      lp.connect(g);
+      g.connect(this.sfxGain);
+      noise.start(t);
+
+      this._trafficAmbient = { source: noise, filter: lp, gain: g };
+    }
+
+    // Scale traffic volume with building count, quieter at night
+    if (this._trafficAmbient) {
+      const trafficBase = Math.min(0.025, 0.005 + buildingCount * 0.001);
+      const trafficTarget = isNight ? trafficBase * 0.4 : trafficBase;
+      this._trafficAmbient.gain.gain.linearRampToValueAtTime(trafficTarget, t + 1.0);
+    }
+
+    // Fade out traffic if buildings demolished below threshold
+    if (buildingCount < 5 && this._trafficAmbient) {
+      this._trafficAmbient.gain.gain.linearRampToValueAtTime(0.0, t + 2.0);
+      const oldTraffic = this._trafficAmbient;
+      setTimeout(() => {
+        try { oldTraffic.source.stop(); } catch (_) { /* done */ }
+      }, 2500);
+      this._trafficAmbient = null;
+    }
   }
 
   // ─── CITIZEN AMBIENT: Subtle background murmur of life ────────────

@@ -2,7 +2,7 @@ import { Building, BUILDING_CONFIGS } from './building.js';
 import { Decoration } from './decoration.js';
 
 export class Grid {
-  constructor(width = 16, height = 16) {
+  constructor(width = 32, height = 32) {
     this.width = width;
     this.height = height;
     this.cells = Array.from({ length: height }, () =>
@@ -145,6 +145,16 @@ export class Grid {
     return building;
   }
 
+  // Remove a decoration from the grid — "Juice" Jenny
+  removeDecoration(x, y) {
+    const deco = this.getDecoration(x, y);
+    if (!deco) return null;
+    this.cells[y][x] = null;
+    const idx = this.decorations.indexOf(deco);
+    if (idx !== -1) this.decorations.splice(idx, 1);
+    return deco;
+  }
+
   getBuilding(x, y) {
     if (x >= 0 && x < this.width && y >= 0 && y < this.height) {
       const cell = this.cells[y][x];
@@ -231,16 +241,23 @@ export class Grid {
   }
 
   calculateIncome() {
-    let income = 0;
+    let grossIncome = 0;
+    let totalUpkeep = 0;
+
     for (const building of this.buildings) {
-      income += building.getIncome();
+      grossIncome += building.getIncome();
+      // Maintenance cost: upkeep scales with building level
+      const config = BUILDING_CONFIGS[building.type];
+      if (config && config.upkeep > 0) {
+        totalUpkeep += config.upkeep * building.level;
+      }
     }
 
     // Fountain adjacency bonus: +1 per adjacent building per fountain — Sam
     for (const deco of this.decorations) {
       if (deco.type === 'fountain' && deco.adjacencyBonus) {
         const adjacent = this.getAdjacentBuildings(deco.gridX, deco.gridY);
-        income += adjacent.length * deco.adjacencyBonus;
+        grossIncome += adjacent.length * deco.adjacencyBonus;
       }
     }
 
@@ -248,34 +265,41 @@ export class Grid {
     if (this.autoRoadSystem) {
       for (const building of this.buildings) {
         const adjRoads = this.autoRoadSystem.countAdjacentRoads(building.gridX, building.gridY);
-        income += Math.min(adjRoads, 2);
+        grossIncome += Math.min(adjRoads, 2);
       }
     }
 
     // River adjacency bonus: +2 per adjacent water tile, capped at +4 per building — "Buttons" Boris
     for (const building of this.buildings) {
       const adjWater = this.countAdjacentWater(building.gridX, building.gridY);
-      income += Math.min(adjWater * 2, 4);
+      grossIncome += Math.min(adjWater * 2, 4);
     }
 
     // Utility coverage flat bonus — power plants & water towers — "Buttons" Boris
     if (this.utilitySystem) {
-      income += this.utilitySystem.getTotalBonus();
+      grossIncome += this.utilitySystem.getTotalBonus();
     }
 
-    // Zone balance multiplier — diverse cities SPARKLE more! — "Juice" Jenny
+    // Net income after maintenance costs (never negative — worst case is 0)
+    let income = Math.max(0, grossIncome - totalUpkeep);
+
+    // Zone balance multiplier — diverse cities earn more
     const zoneMultiplier = this.calculateZoneBalance();
     income = Math.floor(income * zoneMultiplier);
 
-    // Thriving City bonus from population system — "Juice" Jenny
+    // Thriving City bonus from population system
     if (this.populationSystem && this.populationSystem.satisfactionRatio >= 0.8) {
       income = Math.floor(income * 1.1);
     }
 
-    // Happiness multiplier — happy citizens = MORE income! — "Juice" Jenny
+    // Happiness multiplier — happy citizens = more income
     if (this.happinessSystem) {
       income = Math.floor(income * this.happinessSystem.multiplier);
     }
+
+    // Store last computed maintenance for HUD display
+    this._lastGrossIncome = grossIncome;
+    this._lastUpkeep = totalUpkeep;
 
     return income;
   }

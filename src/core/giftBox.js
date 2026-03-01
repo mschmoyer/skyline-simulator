@@ -33,8 +33,8 @@ export class GiftBoxManager {
       return;
     }
 
-    // Check if we should drop a gift: player broke + idle for 8s
-    if (this.game.coins < 10 && this.inactivityTimer >= 8) {
+    // Check if we should drop a gift: player broke + idle for 5s — "Ship It" Sam
+    if (this.game.coins < 10 && this.inactivityTimer >= 5) {
       this._spawnGiftBox();
       this.inactivityTimer = 0; // reset so we don't spam
     }

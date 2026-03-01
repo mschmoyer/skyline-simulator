@@ -1,12 +1,14 @@
 // ============================================================
-// MILESTONE MANAGER - by "Juice" Jenny, Engineer #2
-// Every achievement deserves a CELEBRATION.
-// Every little win should feel like the grand finale
-// of a fireworks show at Disneyland ON your birthday.
+// MILESTONE MANAGER — Toast notifications for achievements
+// Small corner toasts for normal milestones, fireworks for big ones
 // ============================================================
 
 import { FireworkSystem } from '../rendering/fireworks.js';
-import { BUILDING_CONFIGS } from './building.js'; // — "Ship It" Sam
+
+// Big milestones that deserve fireworks
+const BIG_MILESTONE_IDS = new Set([
+  'metropolis', 'ecstatic', 'full_grid', 'fifty_buildings',
+]);
 
 export class MilestoneManager {
   constructor(game) {
@@ -14,17 +16,11 @@ export class MilestoneManager {
     this.fireworks = new FireworkSystem(game);
     this.totalCoinsSpent = 0;
 
-    // Banner state - for that glorious celebration text
-    this.banner = {
-      active: false,
-      text: '',
-      timer: 0,
-      phase: 'idle',  // 'slide-in', 'display', 'fade-out', 'idle'
-      y: -80,
-      alpha: 1.0,
-    };
+    // Toast queue — DOM-based bottom-right notifications
+    this._toastContainer = null;
+    this._createToastContainer();
 
-    // All the milestones a budding city builder can achieve!
+    // Meaningful milestones only
     this.milestones = [
       {
         id: 'ten_buildings',
@@ -33,28 +29,16 @@ export class MilestoneManager {
         check: (game) => game.grid.buildings.length >= 10,
       },
       {
-        id: 'first_skyscraper',
-        name: 'First Skyscraper!',
+        id: 'twenty_five_buildings',
+        name: '25 Buildings!',
         triggered: false,
-        check: (game) => game.grid.buildings.some(b => b.level >= 9),
+        check: (game) => game.grid.buildings.length >= 25,
       },
       {
-        id: 'sky_high',
-        name: 'Sky High!',
+        id: 'fifty_buildings',
+        name: '50 Buildings!',
         triggered: false,
-        check: (game) => game.grid.buildings.some(b => b.level >= 15),
-      },
-      {
-        id: 'night_owl',
-        name: 'Night Owl',
-        triggered: false,
-        check: (game) => {
-          // Check if we just built during night
-          // Night is time < 0.2 or time > 0.8
-          const t = game.dayNightCycle.getTimeOfDay();
-          const isNight = t < 0.2 || t > 0.8;
-          return isNight && game.grid.buildings.length >= 1 && this._builtDuringNight;
-        },
+        check: (game) => game.grid.buildings.length >= 50,
       },
       {
         id: 'full_grid',
@@ -65,13 +49,6 @@ export class MilestoneManager {
           return game.grid.buildings.length >= total;
         },
       },
-      {
-        id: 'big_spender',
-        name: 'Big Spender',
-        triggered: false,
-        check: () => this.totalCoinsSpent >= 500,
-      },
-      // Population milestones — "Juice" Jenny
       {
         id: 'growing_town',
         name: 'Growing Town!',
@@ -90,17 +67,6 @@ export class MilestoneManager {
         triggered: false,
         check: (game) => game.population && game.population.totalPopulation >= 500,
       },
-      // Landmark milestone — "Ship It" Sam
-      {
-        id: 'first_landmark',
-        name: 'First Landmark!',
-        triggered: false,
-        check: (game) => game.grid.buildings.some(b => {
-          const zone = BUILDING_CONFIGS[b.type] && BUILDING_CONFIGS[b.type].zone;
-          return zone === 'landmark';
-        }),
-      },
-      // Happiness milestones — "Juice" Jenny
       {
         id: 'happy_city',
         name: 'Happy City!',
@@ -115,31 +81,58 @@ export class MilestoneManager {
       },
     ];
 
-    this._builtDuringNight = false;
     this._lastBuildingCount = 0;
   }
 
-  // Called when coins are spent (from game.js)
+  _createToastContainer() {
+    this._toastContainer = document.createElement('div');
+    this._toastContainer.style.cssText = `
+      position: fixed; bottom: 120px; right: 20px;
+      display: flex; flex-direction: column-reverse; gap: 8px;
+      z-index: 10000; pointer-events: none;
+    `;
+    document.body.appendChild(this._toastContainer);
+  }
+
+  _showToast(text) {
+    const toast = document.createElement('div');
+    toast.style.cssText = `
+      background: rgba(20, 20, 20, 0.85);
+      color: #ffdd44; font-family: monospace; font-size: 14px;
+      padding: 10px 16px; border-radius: 8px;
+      border: 1px solid rgba(255, 221, 68, 0.3);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+      backdrop-filter: blur(4px);
+      transform: translateX(120%);
+      transition: transform 0.3s ease-out, opacity 0.4s ease-out;
+      opacity: 1; white-space: nowrap;
+    `;
+    toast.textContent = text;
+    this._toastContainer.appendChild(toast);
+
+    // Slide in
+    requestAnimationFrame(() => {
+      toast.style.transform = 'translateX(0)';
+    });
+
+    // Fade out after 3.5s
+    const DISPLAY_MS = 3500;
+    const FADE_MS = 400;
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateX(40px)';
+      setTimeout(() => {
+        if (toast.parentNode) toast.parentNode.removeChild(toast);
+      }, FADE_MS);
+    }, DISPLAY_MS);
+  }
+
   trackSpending(amount) {
     this.totalCoinsSpent += amount;
   }
 
-  // Called when a building is placed during night
-  notifyBuildDuringNight() {
-    this._builtDuringNight = true;
-  }
-
   checkMilestones(game) {
-    // Detect new buildings placed during night
-    const currentCount = game.grid.buildings.length;
-    if (currentCount > this._lastBuildingCount) {
-      const t = game.dayNightCycle.getTimeOfDay();
-      const isNight = t < 0.2 || t > 0.8;
-      if (isNight) {
-        this._builtDuringNight = true;
-      }
-    }
-    this._lastBuildingCount = currentCount;
+    this._lastBuildingCount = game.grid.buildings.length;
 
     for (const milestone of this.milestones) {
       if (!milestone.triggered && milestone.check(game)) {
@@ -150,182 +143,25 @@ export class MilestoneManager {
   }
 
   _celebrate(milestone, game) {
-    // PLAY THE FANFARE!
-    game.audio.play('milestone');
+    // Big milestones get the full fanfare + fireworks
+    if (BIG_MILESTONE_IDS.has(milestone.id)) {
+      game.audio.play('milestone');
+      this.fireworks.fireworkShow(game.canvas.width, game.canvas.height);
+    } else {
+      // Small milestones get a subtle ding
+      game.audio.play('toast');
+    }
 
-    // LAUNCH THE FIREWORKS!
-    this.fireworks.fireworkShow(game.canvas.width, game.canvas.height);
-
-    // SHOW THE BANNER!
-    this.banner.active = true;
-    this.banner.text = milestone.name;
-    this.banner.timer = 0;
-    this.banner.phase = 'slide-in';
-    this.banner.y = -80;
-    this.banner.alpha = 1.0;
+    // All milestones get a toast
+    this._showToast(milestone.name);
   }
 
   update(dt) {
-    // Update fireworks
     this.fireworks.update(dt);
-
-    // Update banner animation
-    if (this.banner.active) {
-      this.banner.timer += dt;
-      const targetY = this.game.canvas.height * 0.28;
-
-      switch (this.banner.phase) {
-        case 'slide-in':
-          // Slide in from top with a bouncy ease-out
-          {
-            const progress = Math.min(1, this.banner.timer / 0.5);
-            // Elastic ease-out for that JUICY bounce
-            const elastic = 1 - Math.pow(1 - progress, 3) * Math.cos(progress * Math.PI * 2.5);
-            this.banner.y = -80 + (targetY + 80) * Math.min(1, elastic);
-          }
-          if (this.banner.timer >= 0.6) {
-            this.banner.phase = 'display';
-            this.banner.timer = 0;
-            this.banner.y = targetY;
-          }
-          break;
-
-        case 'display':
-          // Hang there looking GLORIOUS for 2.5 seconds
-          // Gentle float animation
-          this.banner.y = targetY + Math.sin(this.banner.timer * 2) * 3;
-          if (this.banner.timer >= 2.5) {
-            this.banner.phase = 'fade-out';
-            this.banner.timer = 0;
-          }
-          break;
-
-        case 'fade-out':
-          // Graceful fade + float upward
-          {
-            const fadeProgress = Math.min(1, this.banner.timer / 0.8);
-            this.banner.alpha = 1 - fadeProgress;
-            this.banner.y = targetY - fadeProgress * 40;
-          }
-          if (this.banner.timer >= 0.8) {
-            this.banner.active = false;
-            this.banner.phase = 'idle';
-          }
-          break;
-      }
-    }
   }
 
   render(ctx) {
-    // Render fireworks BEHIND the banner
+    // Only render fireworks on canvas — toasts are DOM-based
     this.fireworks.render(ctx);
-
-    // Render celebration banner
-    if (this.banner.active) {
-      this._renderBanner(ctx);
-    }
-  }
-
-  _renderBanner(ctx) {
-    const centerX = ctx.canvas.width / 2;
-    const y = this.banner.y;
-    const text = this.banner.text;
-    const alpha = this.banner.alpha;
-
-    ctx.save();
-    ctx.globalAlpha = alpha;
-
-    // Background glow/panel
-    const panelWidth = Math.min(500, ctx.canvas.width * 0.8);
-    const panelHeight = 90;
-    const panelX = centerX - panelWidth / 2;
-    const panelY = y - panelHeight / 2;
-
-    // Dark panel with rounded corners (ish - we'll do pixel style)
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-    ctx.fillRect(panelX + 4, panelY, panelWidth - 8, panelHeight);
-    ctx.fillRect(panelX, panelY + 4, panelWidth, panelHeight - 8);
-    ctx.fillRect(panelX + 2, panelY + 2, panelWidth - 4, panelHeight - 4);
-
-    // Sparkly border
-    const borderTimer = Date.now() / 100;
-    const borderColors = ['#ff4455', '#ffcc00', '#00eeff', '#ff66cc', '#44ff88', '#aa77ff'];
-    for (let i = 0; i < panelWidth; i += 6) {
-      const colorIdx = Math.floor((i + borderTimer) / 6) % borderColors.length;
-      ctx.fillStyle = borderColors[colorIdx];
-      ctx.globalAlpha = alpha * (0.6 + 0.4 * Math.sin(borderTimer + i * 0.2));
-      // Top border
-      ctx.fillRect(panelX + i, panelY + 1, 4, 2);
-      // Bottom border
-      ctx.fillRect(panelX + i, panelY + panelHeight - 3, 4, 2);
-    }
-    // Side borders
-    for (let i = 0; i < panelHeight; i += 6) {
-      const colorIdx = Math.floor((i + borderTimer) / 6) % borderColors.length;
-      ctx.fillStyle = borderColors[colorIdx];
-      ctx.globalAlpha = alpha * (0.6 + 0.4 * Math.sin(borderTimer + i * 0.3));
-      ctx.fillRect(panelX + 1, panelY + i, 2, 4);
-      ctx.fillRect(panelX + panelWidth - 3, panelY + i, 2, 4);
-    }
-
-    ctx.globalAlpha = alpha;
-
-    // "MILESTONE!" label on top
-    ctx.font = 'bold 14px monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ffcc00';
-    ctx.shadowColor = '#ff8800';
-    ctx.shadowBlur = 6;
-    ctx.fillText('MILESTONE ACHIEVED!', centerX, y - 18);
-
-    // RAINBOW TEXT for the milestone name!
-    ctx.font = 'bold 28px monospace';
-    ctx.shadowColor = '#000';
-    ctx.shadowBlur = 8;
-
-    const rainbowColors = [
-      '#ff4455', '#ff8833', '#ffcc00', '#44ff88',
-      '#00eeff', '#aa77ff', '#ff66cc',
-    ];
-
-    // Measure total width for centering
-    const charWidths = [];
-    let totalWidth = 0;
-    for (let i = 0; i < text.length; i++) {
-      const w = ctx.measureText(text[i]).width;
-      charWidths.push(w);
-      totalWidth += w;
-    }
-
-    // Draw each character in a different rainbow color
-    let charX = centerX - totalWidth / 2;
-    const time = Date.now() / 200;
-    for (let i = 0; i < text.length; i++) {
-      const colorIdx = Math.floor(i + time) % rainbowColors.length;
-      ctx.fillStyle = rainbowColors[colorIdx];
-
-      // Per-character bounce
-      const charBounce = Math.sin(time * 2 + i * 0.5) * 3;
-
-      ctx.fillText(text[i], charX, y + 14 + charBounce);
-      charX += charWidths[i];
-    }
-
-    // Small sparkle particles around the banner
-    ctx.shadowBlur = 0;
-    for (let i = 0; i < 12; i++) {
-      const sx = panelX + Math.sin(time * 1.5 + i * 1.2) * panelWidth * 0.55 + panelWidth / 2;
-      const sy = panelY + Math.cos(time * 1.8 + i * 0.9) * panelHeight * 0.7 + panelHeight / 2;
-      const sparkleAlpha = alpha * (0.3 + 0.7 * Math.abs(Math.sin(time * 3 + i)));
-      ctx.globalAlpha = sparkleAlpha;
-      ctx.fillStyle = '#ffffff';
-      const ss = 2 + Math.sin(time * 4 + i) * 1;
-      // Tiny cross sparkle
-      ctx.fillRect(Math.floor(sx), Math.floor(sy) - Math.floor(ss), 1, Math.floor(ss) * 2 + 1);
-      ctx.fillRect(Math.floor(sx) - Math.floor(ss), Math.floor(sy), Math.floor(ss) * 2 + 1, 1);
-    }
-
-    ctx.restore();
   }
 }

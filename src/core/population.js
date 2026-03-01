@@ -14,7 +14,7 @@ export class PopulationSystem {
     this.totalDemand = 0;
     this.satisfactionRatio = 0;
     this.citizens = [];
-    this.maxVisibleCitizens = 20;
+    this.maxVisibleCitizens = 40;
     this.citizenSpawnTimer = 0;
 
     // Sparkle trail pool for citizens — because EVERYTHING needs sparkle

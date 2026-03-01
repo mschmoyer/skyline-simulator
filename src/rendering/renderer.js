@@ -1,6 +1,14 @@
 import { Effects } from './effects.js';
 import { BUILDING_CONFIGS, ZONE_COLORS } from '../core/building.js'; // — "Juice" Jenny
 
+// Emoji lookup for inspect bubble — "Buttons" Boris
+const INSPECT_EMOJIS = {
+  house: '\u{1F3E0}', shop: '\u{1F6D2}', office: '\u{1F3E2}', apartment: '\u{1F3E8}',
+  hotel: '\u{2B50}', tower: '\u{1F3D7}\u{FE0F}', skyscraper: '\u{1F3EC}', megatower: '\u{1F451}',
+  powerPlant: '\u{26A1}', waterTower: '\u{1F4A7}', lighthouse: '\u{1F3EF}',
+  ferrisWheel: '\u{1F3A1}', castle: '\u{1F3F0}', rocketLaunchpad: '\u{1F680}',
+};
+
 export class Renderer {
   constructor(game) {
     this.game = game;
@@ -33,6 +41,10 @@ export class Renderer {
       });
     }
     this._cloudLayerHeight = 260;
+
+    // Shooting star state — rare magical streaks across the night sky
+    this._shootingStars = [];
+    this._shootingStarTimer = 8 + Math.random() * 12; // first one in 8-20s
   }
 
   /**
@@ -57,7 +69,8 @@ export class Renderer {
     // Translate to screen center, apply zoom, then apply camera offset
     ctx.translate(canvas.width / 2, canvas.height / 3);
     ctx.scale(camera.zoom, camera.zoom);
-    ctx.translate(-canvas.width / 2 + camera.x, -canvas.height / 3 + camera.y);
+    const shake = camera.getShakeOffset ? camera.getShakeOffset() : { x: 0, y: 0 };
+    ctx.translate(-canvas.width / 2 + camera.x + shake.x, -canvas.height / 3 + camera.y + shake.y);
   }
 
   render() {
@@ -136,6 +149,12 @@ export class Renderer {
     // Draw demolish countdown overlay — "Buttons" Boris
     this.drawDemolishOverlay();
 
+    // Draw failed-placement red X — "Buttons" Boris
+    this.drawFailEffect();
+
+    // Draw canvas inspect bubble — "Buttons" Boris
+    this.drawInspectBubble();
+
     // Draw hover highlight
     this.drawHover();
 
@@ -175,6 +194,9 @@ export class Renderer {
           );
         }
         ctx.globalAlpha = 1;
+
+        // Shooting stars — magical streaks across the night sky
+        this._drawShootingStars(ctx, canvas, starAlpha);
       }
 
       // Sun or moon — simple circle riding an arc across the sky
@@ -207,6 +229,76 @@ export class Renderer {
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
+  }
+
+  /**
+   * Shooting stars: spawn, animate, and render bright streaks across the night sky.
+   * Uses wall-clock dt derived from dayNightCycle for timing.
+   */
+  _drawShootingStars(ctx, canvas, starAlpha) {
+    const cycle = this.game.dayNightCycle;
+    if (!cycle) return;
+    const dt = 1 / 60; // approximate frame dt
+
+    // Spawn timer
+    this._shootingStarTimer -= dt;
+    if (this._shootingStarTimer <= 0 && this._shootingStars.length < 2) {
+      const startX = Math.random() * canvas.width * 0.6 + canvas.width * 0.1;
+      const startY = Math.random() * canvas.height * 0.15 + 10;
+      const angle = 0.3 + Math.random() * 0.5; // downward-right angle
+      const speed = 600 + Math.random() * 400;
+      this._shootingStars.push({
+        x: startX,
+        y: startY,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 1.0,
+        maxLife: 0.5 + Math.random() * 0.3,
+        trail: [],
+      });
+      this.game.audio.playAt('shootingStar', startX, canvas.width);
+      this._shootingStarTimer = 15 + Math.random() * 25;
+    }
+
+    // Update and render
+    for (let i = this._shootingStars.length - 1; i >= 0; i--) {
+      const s = this._shootingStars[i];
+      s.trail.push({ x: s.x, y: s.y, life: 0.3 });
+      if (s.trail.length > 12) s.trail.shift();
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.life -= dt / s.maxLife;
+      for (const t of s.trail) { t.life -= dt * 2.5; }
+      s.trail = s.trail.filter(t => t.life > 0);
+
+      if (s.life <= 0) {
+        this._shootingStars.splice(i, 1);
+        continue;
+      }
+
+      const alpha = Math.max(0, s.life) * starAlpha;
+
+      // Draw trail
+      for (let j = 0; j < s.trail.length; j++) {
+        const t = s.trail[j];
+        const ta = t.life * alpha * 0.6;
+        ctx.globalAlpha = ta;
+        ctx.fillStyle = '#ffffff';
+        const sz = 1 + j * 0.15;
+        ctx.fillRect(Math.floor(t.x), Math.floor(t.y), sz, sz);
+      }
+
+      // Draw head — bright white dot with glow
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowColor = '#aaddff';
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(Math.floor(s.x), Math.floor(s.y), 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+    ctx.globalAlpha = 1;
   }
 
   drawGroundTile(gridX, gridY) {
@@ -554,6 +646,9 @@ export class Renderer {
       Effects.drawSparkles(ctx, x, y, building.sparkles);
     }
 
+    // Ambient life effects — "Ship It" Sam
+    this._drawAmbientEffects(ctx, x, y, height, building);
+
     // Zone glow — faint pulsing ellipse at building base — "Juice" Jenny
     const zoneConfig = BUILDING_CONFIGS[building.type];
     if (zoneConfig && zoneConfig.zone && ZONE_COLORS[zoneConfig.zone]) {
@@ -757,9 +852,20 @@ export class Renderer {
     }
 
     // Windows with window boxes — variant flower colors — "Buttons" Boris
+    // Isometric offset: windows shift outward on their face as rows go down
+    const isoFactor = tw / (4 * (bodyH || 1));
+    const isoShift10 = 10 * isoFactor;
+    const isoShift28 = 28 * isoFactor;
     const winSlots = level >= 3
-      ? [{ wx: x + 8, wy: y + th - bodyH + 10 }, { wx: x - 10, wy: y + th - bodyH + 10 }, { wx: x + 6, wy: y + th - bodyH + 28 }]
-      : [{ wx: x + 8, wy: y + th - bodyH + 10 }, { wx: x - 10, wy: y + th - bodyH + 10 }];
+      ? [
+        { wx: x + 8 + isoShift10, wy: y + th - bodyH + 10, side: 'right' },
+        { wx: x - 10 - isoShift10, wy: y + th - bodyH + 10, side: 'left' },
+        { wx: x + 6 + isoShift28, wy: y + th - bodyH + 28, side: 'right' },
+      ]
+      : [
+        { wx: x + 8 + isoShift10, wy: y + th - bodyH + 10, side: 'right' },
+        { wx: x - 10 - isoShift10, wy: y + th - bodyH + 10, side: 'left' },
+      ];
 
     const flowerA = ['#ff6688', '#aa44ff', '#ff8844'];
     const flowerB = ['#ffcc44', '#44ddff', '#44ff88'];
@@ -1373,7 +1479,7 @@ export class Renderer {
         const shift = (pr / panelRows) * (secTw / 4);
         // Right panels
         for (let pc = 0; pc < 3; pc++) {
-          const px = x + 3 + pc * (secTw / 8) + shift * 0.3;
+          const px = x + 3 + pc * (secTw / 8) + shift;
           ctx.fillStyle = `rgba(150,220,255,${nightFactor > 0.3 ? 0.9 : 0.5})`;
           ctx.fillRect(Math.floor(px), Math.floor(py), 4, 6);
           ctx.fillStyle = colors[1];
@@ -1381,7 +1487,7 @@ export class Renderer {
         }
         // Left panels
         for (let pc = 0; pc < 3; pc++) {
-          const px = x - 5 - pc * (secTw / 8) - shift * 0.3;
+          const px = x - 5 - pc * (secTw / 8) - shift;
           ctx.fillStyle = `rgba(130,200,240,${nightFactor > 0.3 ? 0.8 : 0.4})`;
           ctx.fillRect(Math.floor(px), Math.floor(py), 4, 6);
           ctx.fillStyle = colors[2];
@@ -1678,8 +1784,11 @@ export class Renderer {
     // Windows — warm orange glow at night
     const winCount = Math.min(level + 1, 4);
     for (let i = 0; i < winCount; i++) {
-      const wx = Math.floor(x + 3 + i * 6);
-      const wy = Math.floor(y + th - bodyH + 6);
+      const winY = y + th - bodyH + 6;
+      const rowProgress = (winY - (y + th - bodyH)) / (bodyH || 1);
+      const isoShift = rowProgress * (tw / 4);
+      const wx = Math.floor(x + 3 + i * 6 + isoShift);
+      const wy = Math.floor(winY);
       const lit = nightFactor > 0.3;
       ctx.fillStyle = lit ? '#ffcc66' : this._dimColor('#997744', ambient);
       ctx.fillRect(wx, wy, 4, 4);
@@ -1929,6 +2038,408 @@ export class Renderer {
   }
 
   // Multiply a hex color by a scalar (for ambient lighting). Quick and dirty. — Sam
+  // ════════════════════════════════════════════════
+  // LIGHTHOUSE — red/white striped tower, rotating beam — "Ship It" Sam
+  // ════════════════════════════════════════════════
+  _drawLighthouse(ctx, x, y, tw, th, height, colors, building) {
+    const { ambient, nightFactor } = this._getAmbient();
+    const t = building.totalTime || 0;
+    const baseH = 8;
+    this._drawIsoBox(ctx, x, y, tw, th, baseH, [
+      this._dimColor('#555555', ambient), this._dimColor('#444444', ambient), this._dimColor('#333333', ambient),
+    ]);
+    const towerW = 14;
+    const towerTopW = 10;
+    const towerH = height - baseH - 12;
+    const towerBase = y - baseH;
+    const stripeCount = 6;
+    const stripeH = towerH / stripeCount;
+    for (let i = 0; i < stripeCount; i++) {
+      const sy = towerBase - i * stripeH;
+      const ratio = i / stripeCount;
+      const w = towerW - (towerW - towerTopW) * ratio;
+      ctx.fillStyle = (i % 2 === 0) ? this._dimColor('#cc2222', ambient) : this._dimColor('#eeeeee', ambient);
+      ctx.fillRect(Math.floor(x - w / 2), Math.floor(sy - stripeH), Math.floor(w), Math.floor(stripeH) + 1);
+    }
+    const lanternY = towerBase - towerH;
+    const lanternH = 10;
+    ctx.fillStyle = this._dimColor('#333333', ambient);
+    ctx.fillRect(Math.floor(x - 7), Math.floor(lanternY - lanternH), 14, lanternH);
+    ctx.fillStyle = nightFactor > 0.3 ? '#ffee66' : this._dimColor('#aaddff', ambient);
+    ctx.fillRect(Math.floor(x - 5), Math.floor(lanternY - lanternH + 2), 10, lanternH - 4);
+    ctx.fillStyle = this._dimColor('#222222', ambient);
+    ctx.fillRect(Math.floor(x - 8), Math.floor(lanternY - lanternH - 2), 16, 3);
+    const beamAngle = t * 1.5;
+    const beamLen = 60 + nightFactor * 60;
+    const bx = x;
+    const by = lanternY - lanternH + 4;
+    ctx.save();
+
+    // Draw cone-shaped beams (two opposite directions)
+    const beamSpread = 0.12; // half-angle of cone in radians
+    for (let d = 0; d < 2; d++) {
+      const angle = beamAngle + d * Math.PI;
+      const endX1 = bx + Math.cos(angle - beamSpread) * beamLen;
+      const endY1 = by + Math.sin(angle - beamSpread) * beamLen * 0.4;
+      const endX2 = bx + Math.cos(angle + beamSpread) * beamLen;
+      const endY2 = by + Math.sin(angle + beamSpread) * beamLen * 0.4;
+
+      // Gradient fill for beam cone
+      ctx.globalAlpha = 0.08 + nightFactor * 0.25;
+      ctx.fillStyle = '#ffffcc';
+      ctx.beginPath();
+      ctx.moveTo(Math.floor(bx), Math.floor(by));
+      ctx.lineTo(Math.floor(endX1), Math.floor(endY1));
+      ctx.lineTo(Math.floor(endX2), Math.floor(endY2));
+      ctx.closePath();
+      ctx.fill();
+
+      // Brighter center line
+      ctx.globalAlpha = 0.15 + nightFactor * 0.35;
+      ctx.strokeStyle = '#ffffcc';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.floor(bx), Math.floor(by));
+      ctx.lineTo(Math.floor(bx + Math.cos(angle) * beamLen), Math.floor(by + Math.sin(angle) * beamLen * 0.4));
+      ctx.stroke();
+    }
+
+    // Lantern glow halo at night
+    if (nightFactor > 0.3) {
+      ctx.globalAlpha = nightFactor * 0.3;
+      ctx.beginPath();
+      ctx.arc(Math.floor(bx), Math.floor(by), 8, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffee88';
+      ctx.shadowColor = '#ffee88';
+      ctx.shadowBlur = 15;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+    ctx.restore();
+  }
+
+  // ════════════════════════════════════════════════
+  // FERRIS WHEEL — rotating wheel with colored gondolas — "Ship It" Sam
+  // ════════════════════════════════════════════════
+  _drawFerrisWheel(ctx, x, y, tw, th, height, colors, building) {
+    const { ambient, nightFactor } = this._getAmbient();
+    const t = building.totalTime || 0;
+    const wcx = x;
+    const wcy = y - height + 10;
+    const wr = 22;
+
+    // Support legs
+    ctx.strokeStyle = this._dimColor('#888888', ambient);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.floor(x - 10), Math.floor(y + th / 2));
+    ctx.lineTo(Math.floor(wcx), Math.floor(wcy));
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(Math.floor(x + 10), Math.floor(y + th / 2));
+    ctx.lineTo(Math.floor(wcx), Math.floor(wcy));
+    ctx.stroke();
+
+    // Wheel rim — glows with chasing lights at night
+    if (nightFactor > 0.3) {
+      ctx.strokeStyle = `rgba(255, 220, 150, ${nightFactor * 0.4})`;
+      ctx.lineWidth = 3;
+      ctx.shadowColor = '#ffee88';
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(Math.floor(wcx), Math.floor(wcy), wr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      // Chasing lights
+      const lightCount = 16;
+      for (let i = 0; i < lightCount; i++) {
+        const la = (i / lightCount) * Math.PI * 2 + t * 2;
+        const lx = wcx + Math.cos(la) * wr;
+        const ly = wcy + Math.sin(la) * wr;
+        const pulse = 0.5 + 0.5 * Math.sin(t * 6 + i * 0.8);
+        ctx.fillStyle = `rgba(255, 240, 180, ${nightFactor * 0.6 * pulse})`;
+        ctx.beginPath();
+        ctx.arc(Math.floor(lx), Math.floor(ly), 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      ctx.strokeStyle = this._dimColor('#cccccc', ambient);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(Math.floor(wcx), Math.floor(wcy), wr, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Gondolas
+    const gc = 8;
+    const rot = t * 0.5;
+    const gColors = ['#ff4444', '#44ff44', '#4444ff', '#ffff44', '#ff44ff', '#44ffff', '#ff8844', '#88ff44'];
+    for (let i = 0; i < gc; i++) {
+      const a = rot + (i / gc) * Math.PI * 2;
+      const gx = wcx + Math.cos(a) * wr;
+      const gy = wcy + Math.sin(a) * wr;
+      // Spoke
+      ctx.strokeStyle = this._dimColor('#999999', ambient);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(Math.floor(wcx), Math.floor(wcy));
+      ctx.lineTo(Math.floor(gx), Math.floor(gy));
+      ctx.stroke();
+      // Gondola box
+      ctx.fillStyle = this._dimColor(gColors[i], ambient);
+      ctx.fillRect(Math.floor(gx) - 3, Math.floor(gy), 6, 5);
+      // Warm glow halo at night
+      if (nightFactor > 0.3) {
+        ctx.beginPath();
+        ctx.arc(Math.floor(gx), Math.floor(gy) + 2, 5, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 240, 180, ${nightFactor * 0.2})`;
+        ctx.fill();
+      }
+    }
+
+    // Hub
+    ctx.fillStyle = this._dimColor('#666666', ambient);
+    ctx.beginPath();
+    ctx.arc(Math.floor(wcx), Math.floor(wcy), 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // ════════════════════════════════════════════════
+  // CASTLE — turrets, crenellations, flag, torches — "Ship It" Sam
+  // ════════════════════════════════════════════════
+  _drawCastle(ctx, x, y, tw, th, height, colors, building) {
+    const { ambient, nightFactor } = this._getAmbient();
+    const t = building.totalTime || 0;
+    const keepH = height - 20;
+    this._drawIsoBox(ctx, x, y, tw * 0.7, th * 0.7, keepH, [
+      this._dimColor('#999999', ambient), this._dimColor('#777777', ambient), this._dimColor('#666666', ambient),
+    ]);
+    for (let i = -3; i <= 3; i++) {
+      if (i % 2 === 0) {
+        ctx.fillStyle = this._dimColor('#aaaaaa', ambient);
+        ctx.fillRect(Math.floor(x + i * 4 - 2), Math.floor(y - keepH - 5), 4, 5);
+      }
+    }
+    const turretH = height - 5;
+    const turretW = 8;
+    const ltx = Math.floor(x - tw / 3);
+    const rtx = Math.floor(x + tw / 3);
+    for (const tx of [ltx, rtx]) {
+      ctx.fillStyle = this._dimColor('#888888', ambient);
+      ctx.fillRect(tx - turretW / 2, Math.floor(y + th / 2 - turretH), turretW, Math.floor(turretH));
+      ctx.fillStyle = this._dimColor('#884422', ambient);
+      ctx.beginPath();
+      ctx.moveTo(tx, Math.floor(y + th / 2 - turretH - 8));
+      ctx.lineTo(tx - turretW / 2 - 1, Math.floor(y + th / 2 - turretH));
+      ctx.lineTo(tx + turretW / 2 + 1, Math.floor(y + th / 2 - turretH));
+      ctx.closePath(); ctx.fill();
+    }
+    const flagY = Math.floor(y + th / 2 - turretH - 8);
+    ctx.strokeStyle = this._dimColor('#555555', ambient);
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(rtx, flagY); ctx.lineTo(rtx, flagY - 10); ctx.stroke();
+    ctx.fillStyle = this._dimColor('#cc2222', ambient);
+    ctx.beginPath();
+    ctx.moveTo(rtx, flagY - 10);
+    ctx.lineTo(rtx + 8, flagY - 8 + Math.sin(t * 3) * 2);
+    ctx.lineTo(rtx, flagY - 5);
+    ctx.closePath(); ctx.fill();
+    for (const tx of [ltx, rtx]) {
+      const ty = Math.floor(y + th / 2 - turretH + 10);
+      ctx.fillStyle = this._dimColor('#553311', ambient);
+      ctx.fillRect(tx + turretW / 2, ty, 3, 4);
+      const flicker = Math.sin(t * 8 + tx) * 2;
+      const flameH = 6 + Math.sin(t * 12 + tx * 0.5) * 2;
+      ctx.fillStyle = '#ff8800';
+      ctx.beginPath(); ctx.moveTo(tx + turretW / 2 + 1, ty - flameH + flicker); ctx.lineTo(tx + turretW / 2 - 1, ty); ctx.lineTo(tx + turretW / 2 + 4, ty); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ffdd44';
+      ctx.beginPath(); ctx.moveTo(tx + turretW / 2 + 1, ty - flameH * 0.5 + flicker); ctx.lineTo(tx + turretW / 2, ty); ctx.lineTo(tx + turretW / 2 + 3, ty); ctx.closePath(); ctx.fill();
+      if (nightFactor > 0.3) {
+        ctx.save(); ctx.globalAlpha = nightFactor * 0.3; ctx.fillStyle = '#ffaa44';
+        ctx.beginPath(); ctx.arc(tx + turretW / 2 + 1, ty - 2, 8, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      }
+    }
+    ctx.fillStyle = this._dimColor('#443322', ambient);
+    ctx.fillRect(Math.floor(x - 5), Math.floor(y + th - 12), 10, 10);
+    ctx.beginPath(); ctx.arc(Math.floor(x), Math.floor(y + th - 12), 5, Math.PI, 0); ctx.fill();
+  }
+
+  // ════════════════════════════════════════════════
+  // ROCKET LAUNCHPAD — pad with rocket, periodic launches — "Ship It" Sam
+  // ════════════════════════════════════════════════
+  _drawRocketLaunchpad(ctx, x, y, tw, th, height, colors, building) {
+    const { ambient } = this._getAmbient();
+    const t = building.totalTime || 0;
+    const padH = 6;
+    this._drawIsoBox(ctx, x, y, tw, th, padH, [
+      this._dimColor('#777777', ambient), this._dimColor('#666666', ambient), this._dimColor('#555555', ambient),
+    ]);
+    const gantryX = Math.floor(x + 10);
+    const gantryH = height - 10;
+    ctx.fillStyle = this._dimColor('#888888', ambient);
+    ctx.fillRect(gantryX, Math.floor(y - padH - gantryH), 4, Math.floor(gantryH));
+    for (let i = 0; i < 3; i++) {
+      ctx.fillRect(gantryX - 6, Math.floor(y - padH - gantryH + i * (gantryH / 3) + 5), 10, 2);
+    }
+    // Launch cycle: 35s — idle, countdown, ignition, launch, smoke clears
+    const CYCLE = 35;
+    const phase = t % CYCLE;
+    const isCountdown = phase >= 20 && phase < 23;
+    const isIgnition = phase >= 23 && phase < 24;
+    const isLaunching = phase >= 24 && phase < 29;
+    const rocketVisible = phase < 29;
+
+    // Play launch sound + camera shake once per cycle at ignition
+    if (isIgnition && !building._rocketSoundPlayed) {
+      building._rocketSoundPlayed = true;
+      this.game.audio.playAt('rocketLaunch', x, this.game.canvas.width);
+      if (this.game.camera) this.game.camera.shake(3, 0.6);
+    }
+    if (phase < 20) { building._rocketSoundPlayed = false; }
+
+    // Countdown warning lights (blink faster as launch nears)
+    if (isCountdown) {
+      const blinkRate = 2 + (phase - 20) * 4;
+      const on = Math.floor(t * blinkRate) % 2 === 0;
+      if (on) {
+        ctx.fillStyle = 'rgba(255, 50, 50, 0.9)';
+        ctx.beginPath();
+        ctx.arc(Math.floor(x - 14), Math.floor(y + th / 2), 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(Math.floor(x + 14), Math.floor(y + th / 2), 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Rocket vertical position
+    let rocketY = y - padH;
+    if (isIgnition) {
+      rocketY += Math.sin(t * 40) * 1.5; // vibrate
+    } else if (isLaunching) {
+      const p = (phase - 24) / 5;
+      rocketY = y - padH - p * p * 220; // accelerating rise
+    }
+
+    // Draw rocket body
+    if (rocketVisible && rocketY > y - padH - 260) {
+      const rx = Math.floor(x - 2);
+      const rH = 28;
+      const rW = 8;
+
+      ctx.fillStyle = this._dimColor('#eeeeee', ambient);
+      ctx.fillRect(rx, Math.floor(rocketY - rH), rW, rH);
+
+      // Nose cone
+      ctx.fillStyle = this._dimColor('#dd2222', ambient);
+      ctx.beginPath();
+      ctx.moveTo(rx + rW / 2, Math.floor(rocketY - rH - 8));
+      ctx.lineTo(rx, Math.floor(rocketY - rH));
+      ctx.lineTo(rx + rW, Math.floor(rocketY - rH));
+      ctx.closePath();
+      ctx.fill();
+
+      // Porthole
+      ctx.fillStyle = '#88ccff';
+      ctx.beginPath();
+      ctx.arc(rx + rW / 2, Math.floor(rocketY - rH + 6), 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Fins
+      ctx.fillStyle = this._dimColor('#dd2222', ambient);
+      ctx.beginPath();
+      ctx.moveTo(rx, Math.floor(rocketY));
+      ctx.lineTo(rx - 4, Math.floor(rocketY + 3));
+      ctx.lineTo(rx, Math.floor(rocketY - 6));
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(rx + rW, Math.floor(rocketY));
+      ctx.lineTo(rx + rW + 4, Math.floor(rocketY + 3));
+      ctx.lineTo(rx + rW, Math.floor(rocketY - 6));
+      ctx.closePath();
+      ctx.fill();
+
+      // Exhaust during ignition and launch
+      if (isIgnition || isLaunching) {
+        const intensity = isIgnition ? 0.4 : Math.min(1, (phase - 24) / 2);
+        const flameH = 12 + intensity * 40;
+        const flicker = Math.sin(t * 25) * 4;
+        const flicker2 = Math.cos(t * 18) * 3;
+
+        // Outer flame (orange)
+        ctx.fillStyle = `rgba(255, 100, 0, ${0.7 * intensity})`;
+        ctx.beginPath();
+        ctx.moveTo(rx, Math.floor(rocketY));
+        ctx.lineTo(rx + rW / 2 + flicker, Math.floor(rocketY + flameH));
+        ctx.lineTo(rx + rW, Math.floor(rocketY));
+        ctx.closePath();
+        ctx.fill();
+
+        // Inner flame (yellow)
+        ctx.fillStyle = `rgba(255, 230, 50, ${0.8 * intensity})`;
+        ctx.beginPath();
+        ctx.moveTo(rx + 1, Math.floor(rocketY));
+        ctx.lineTo(rx + rW / 2 + flicker2 * 0.5, Math.floor(rocketY + flameH * 0.6));
+        ctx.lineTo(rx + rW - 1, Math.floor(rocketY));
+        ctx.closePath();
+        ctx.fill();
+
+        // White-hot core
+        ctx.fillStyle = `rgba(255, 255, 255, ${0.5 * intensity})`;
+        ctx.beginPath();
+        ctx.moveTo(rx + 2, Math.floor(rocketY));
+        ctx.lineTo(rx + rW / 2, Math.floor(rocketY + flameH * 0.3));
+        ctx.lineTo(rx + rW - 2, Math.floor(rocketY));
+        ctx.closePath();
+        ctx.fill();
+
+        // Exhaust glow halo
+        ctx.beginPath();
+        ctx.arc(rx + rW / 2, Math.floor(rocketY + 4), 10 * intensity, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 180, 50, ${0.15 * intensity})`;
+        ctx.fill();
+
+        // Billowing smoke
+        const smokeCount = isLaunching ? 10 : 3;
+        for (let i = 0; i < smokeCount; i++) {
+          const smokeAge = (t * 5 + i * 1.7) % 4;
+          const smokeX = rx + rW / 2 + Math.sin(t * 3 + i * 2.5) * (6 + smokeAge * 5);
+          const smokeY = rocketY + flameH + smokeAge * 8 + i * 4;
+          const smokeAlpha = Math.max(0, 0.4 - smokeAge * 0.1) * intensity;
+          const smokeSize = 3 + smokeAge * 2.5;
+          ctx.fillStyle = `rgba(180, 180, 190, ${smokeAlpha})`;
+          ctx.fillRect(
+            Math.floor(smokeX - smokeSize / 2), Math.floor(smokeY),
+            Math.floor(smokeSize), Math.floor(smokeSize * 0.7)
+          );
+        }
+      }
+    }
+
+    // Lingering pad smoke after launch
+    if (phase >= 24 && phase < 33) {
+      const smokeP = Math.min(1, (phase - 24) / 3);
+      const fadeP = phase >= 29 ? (phase - 29) / 4 : 0;
+      const smokeAlpha = 0.35 * (1 - fadeP);
+      for (let i = 0; i < 6; i++) {
+        const sx = x + Math.sin(t * 2 + i * 1.1) * (10 + smokeP * 22);
+        const sy = y - padH + Math.cos(t * 1.5 + i * 0.8) * 4 - smokeP * (5 + i * 3);
+        const sz = 4 + smokeP * 7;
+        ctx.fillStyle = `rgba(200, 200, 210, ${Math.max(0, smokeAlpha - i * 0.04)})`;
+        ctx.beginPath();
+        ctx.ellipse(Math.floor(sx), Math.floor(sy), sz, sz * 0.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Warning lights on pad base
+    ctx.fillStyle = this._dimColor('#ffcc00', ambient);
+    for (let i = 0; i < 3; i++) {
+      ctx.fillRect(Math.floor(x - 12 + i * 10), Math.floor(y + th / 2 - 1), 6, 2);
+    }
+  }
+
   _dimColor(hex, factor) {
     const r = Math.round(parseInt(hex.slice(1, 3), 16) * factor);
     const g = Math.round(parseInt(hex.slice(3, 5), 16) * factor);
@@ -2091,6 +2602,44 @@ export class Renderer {
           ctx.stroke();
         }
       }
+
+      // Swimming duck — tiny pixel duck circling the pond
+      const duckAngle = t * 0.8;
+      const duckRadius = 7 * scale;
+      const duckX = x + Math.cos(duckAngle) * duckRadius;
+      const duckY = y + th / 2 + Math.sin(duckAngle) * duckRadius * 0.5;
+      const duckBob = Math.sin(t * 3) * 0.5;
+      const duckDir = Math.cos(duckAngle) > 0 ? 1 : -1; // facing direction
+
+      // V-shaped wake behind duck
+      ctx.strokeStyle = 'rgba(150, 200, 255, 0.3)';
+      ctx.lineWidth = 0.5;
+      for (let w = 1; w <= 3; w++) {
+        const wakeAge = w * 0.3;
+        const wakeAngle = duckAngle - wakeAge;
+        const wx = x + Math.cos(wakeAngle) * duckRadius;
+        const wy = y + th / 2 + Math.sin(wakeAngle) * duckRadius * 0.5;
+        ctx.globalAlpha = 0.3 - w * 0.08;
+        ctx.beginPath();
+        ctx.moveTo(Math.floor(wx), Math.floor(wy));
+        ctx.lineTo(Math.floor(wx - 2 * duckDir), Math.floor(wy - 1.5));
+        ctx.moveTo(Math.floor(wx), Math.floor(wy));
+        ctx.lineTo(Math.floor(wx - 2 * duckDir), Math.floor(wy + 1.5));
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+
+      // Duck body (yellow-orange)
+      const dx = Math.floor(duckX);
+      const dy = Math.floor(duckY + duckBob);
+      ctx.fillStyle = '#ffcc33';
+      ctx.fillRect(dx - 1, dy - 1, 3, 2);
+      // Duck head
+      ctx.fillStyle = '#ffdd44';
+      ctx.fillRect(dx + duckDir, dy - 2, 2, 2);
+      // Beak
+      ctx.fillStyle = '#ff8800';
+      ctx.fillRect(dx + duckDir * 2, dy - 2, 1, 1);
     }
 
     ctx.restore();
@@ -2214,34 +2763,46 @@ export class Renderer {
 
     ctx.setLineDash([]);
 
-    // Night mode: streetlight dots at intersections and T-junctions
-    if (isNight && (type === 'crossroads' || type.startsWith('t_'))) {
-      const glowColor = 'rgba(255, 230, 140, 0.8)';
-      const dotRadius = 2;
-      const glowRadius = 6;
+    // Streetlights — visible poles by day, warm glow at dusk/night — "Buttons" Boris
+    const nightFactor = 1 - ambient;
+    const showLight = type === 'crossroads' || type.startsWith('t_') ||
+                      type.startsWith('corner_');
+    if (showLight) {
+      const poleX = Math.floor(cx + tw / 4);
+      const poleY = Math.floor(cy - 1);
+      const poleH = 8;
 
-      // Draw glow + dot at the center of the intersection
-      ctx.beginPath();
-      ctx.arc(cx, cy, glowRadius, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 230, 140, 0.25)';
-      ctx.fill();
+      // Pole (always visible)
+      ctx.fillStyle = ambient < 0.7 ? '#666666' : '#888888';
+      ctx.fillRect(poleX, poleY - poleH, 1, poleH);
+      ctx.fillRect(poleX - 2, poleY - poleH, 3, 1);
 
-      ctx.beginPath();
-      ctx.arc(cx, cy, dotRadius, 0, Math.PI * 2);
-      ctx.fillStyle = glowColor;
-      ctx.fill();
+      // Lamp glow fades in at dusk (nightFactor > 0.2)
+      if (nightFactor > 0.2) {
+        const glowAlpha = Math.min(1, (nightFactor - 0.2) * 1.5);
 
-      // Additional lights at the corners of the intersection
-      const corners = [];
-      if (hasN) corners.push(nMid);
-      if (hasS) corners.push(sMid);
-      if (hasE) corners.push(eMid);
-      if (hasW) corners.push(wMid);
-
-      for (const c of corners) {
+        // Outer warm halo
         ctx.beginPath();
-        ctx.arc(c.x, c.y, 1.5, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 230, 140, 0.5)';
+        ctx.arc(poleX - 1, poleY - poleH, 8, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 220, 120, ${glowAlpha * 0.15})`;
+        ctx.fill();
+
+        // Inner glow
+        ctx.beginPath();
+        ctx.arc(poleX - 1, poleY - poleH, 4, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 230, 140, ${glowAlpha * 0.35})`;
+        ctx.fill();
+
+        // Lamp bulb
+        ctx.beginPath();
+        ctx.arc(poleX - 1, poleY - poleH, 1.5, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 240, 180, ${glowAlpha * 0.9})`;
+        ctx.fill();
+
+        // Ground light pool
+        ctx.beginPath();
+        ctx.ellipse(poleX - 1, poleY + 2, 6, 3, 0, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 220, 120, ${glowAlpha * 0.08})`;
         ctx.fill();
       }
     }
@@ -2300,6 +2861,41 @@ export class Renderer {
     const { x, y } = this.gridToScreen(gridX, gridY);
     const tw = this.tileWidth;
     const th = this.tileHeight;
+    const tool = this.game.currentTool;
+    const building = this.game.grid.getBuilding(gridX, gridY);
+    const decoration = this.game.grid.getDecoration(gridX, gridY);
+
+    // Bulldoze tool: red tint on buildings or decorations — "Juice" Jenny
+    if (tool === 'bulldoze' && (building || decoration)) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + tw / 2, y + th / 2);
+      ctx.lineTo(x, y + th);
+      ctx.lineTo(x - tw / 2, y + th / 2);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255, 50, 50, 0.35)';
+      ctx.fill();
+      ctx.strokeStyle = '#ff4444';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      return;
+    }
+
+    // Inspect tool: blue tint on buildings — "Juice" Jenny
+    if (tool === 'inspect' && building) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + tw / 2, y + th / 2);
+      ctx.lineTo(x, y + th);
+      ctx.lineTo(x - tw / 2, y + th / 2);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(100, 180, 255, 0.3)';
+      ctx.fill();
+      ctx.strokeStyle = '#66bbff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      return;
+    }
 
     ctx.beginPath();
     ctx.moveTo(x, y);
@@ -2386,6 +2982,168 @@ export class Renderer {
     ctx.arc(sx, ringCenterY, ringRadius, startAngle, endAngle);
     ctx.strokeStyle = `rgba(255, ${Math.floor(80 * (1 - progress))}, 0, 0.8)`;
     ctx.stroke();
+    ctx.restore();
+  }
+
+  // Draw red X at failed placement location — "Buttons" Boris
+  drawFailEffect() {
+    const effect = this.game.failEffect;
+    if (!effect) return;
+
+    const { ctx } = this;
+    const screen = this.gridToScreen(effect.gridX, effect.gridY);
+    const alpha = Math.min(1, effect.timer * 2);
+    const size = 10;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#ff3333';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+
+    // Draw X
+    ctx.beginPath();
+    ctx.moveTo(screen.x - size, screen.y + this.tileHeight / 2 - size);
+    ctx.lineTo(screen.x + size, screen.y + this.tileHeight / 2 + size);
+    ctx.moveTo(screen.x + size, screen.y + this.tileHeight / 2 - size);
+    ctx.lineTo(screen.x - size, screen.y + this.tileHeight / 2 + size);
+    ctx.stroke();
+
+    // Red circle around the X
+    ctx.beginPath();
+    ctx.arc(screen.x, screen.y + this.tileHeight / 2, size + 4, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(255, 50, 50, ${alpha * 0.6})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Canvas-rendered inspect info bubble above building — "Buttons" Boris
+  drawInspectBubble() {
+    const bubble = this.game.inspectBubble;
+    if (!bubble) return;
+
+    const building = this.game.grid.getBuilding(bubble.gridX, bubble.gridY);
+    if (!building) { this.game.inspectBubble = null; return; }
+
+    const config = BUILDING_CONFIGS[building.type];
+    if (!config) return;
+
+    const { ctx } = this;
+    const screen = this.gridToScreen(bubble.gridX, bubble.gridY);
+    const bx = screen.x;
+    const by = screen.y - building.height - 20; // above building
+
+    // Bubble dimensions
+    const bw = 120;
+    const bh = 80;
+    const left = bx - bw / 2;
+    const top = by - bh;
+
+    ctx.save();
+
+    // Bubble background with rounded rect
+    ctx.beginPath();
+    const r = 8;
+    ctx.moveTo(left + r, top);
+    ctx.lineTo(left + bw - r, top);
+    ctx.arcTo(left + bw, top, left + bw, top + r, r);
+    ctx.lineTo(left + bw, top + bh - r);
+    ctx.arcTo(left + bw, top + bh, left + bw - r, top + bh, r);
+    ctx.lineTo(left + r, top + bh);
+    ctx.arcTo(left, top + bh, left, top + bh - r, r);
+    ctx.lineTo(left, top + r);
+    ctx.arcTo(left, top, left + r, top, r);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(10, 10, 30, 0.92)';
+    ctx.fill();
+
+    // Zone color border
+    const zoneDef = config.zone ? ZONE_COLORS[config.zone] : null;
+    ctx.strokeStyle = zoneDef
+      ? `rgba(${zoneDef.r}, ${zoneDef.g}, ${zoneDef.b}, 0.7)`
+      : 'rgba(255, 220, 80, 0.4)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Arrow pointing down to building
+    ctx.beginPath();
+    ctx.moveTo(bx - 6, top + bh);
+    ctx.lineTo(bx, top + bh + 8);
+    ctx.lineTo(bx + 6, top + bh);
+    ctx.fillStyle = 'rgba(10, 10, 30, 0.92)';
+    ctx.fill();
+
+    // Building name
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 11px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(config.name, bx, top + 14);
+
+    // Level as stars
+    const maxStars = Math.min(building.maxLevel, 10);
+    const starY = top + 26;
+    const starW = Math.min(8, bw / maxStars);
+    const starStartX = bx - (maxStars * starW) / 2;
+    ctx.font = `${Math.min(10, starW + 2)}px monospace`;
+    ctx.textAlign = 'left';
+    for (let i = 0; i < maxStars; i++) {
+      ctx.fillStyle = i < building.level ? '#ffdd44' : '#333344';
+      ctx.fillText('\u2605', starStartX + i * starW, starY);
+    }
+
+    // Income as coin icons
+    const income = building.getIncome();
+    ctx.textAlign = 'center';
+    ctx.font = '10px monospace';
+    ctx.fillStyle = '#ffdd44';
+    ctx.fillText(`\u{1F4B0} $${income}/tick`, bx, top + 40);
+
+    // Utility coverage icons
+    let utilY = top + 52;
+    if (this.game.utilities) {
+      const cov = this.game.utilities.getCoverage(bubble.gridX, bubble.gridY);
+      ctx.font = '10px monospace';
+      ctx.fillStyle = cov.hasPower ? '#ffcc00' : '#444';
+      ctx.fillText('\u26A1', bx - 14, utilY);
+      ctx.fillStyle = cov.hasWater ? '#44aaff' : '#444';
+      ctx.fillText('\u{1F4A7}', bx + 14, utilY);
+    }
+
+    // Upgrade button (green bar at bottom)
+    if (building.level < building.maxLevel) {
+      const upgCost = this.game.getUpgradeCost(building);
+      const canAfford = this.game.coins >= upgCost;
+      const btnY = top + bh - 18;
+      const btnW = bw - 16;
+      const btnH = 14;
+      const btnX = left + 8;
+
+      ctx.fillStyle = canAfford ? 'rgba(40, 180, 80, 0.85)' : 'rgba(80, 80, 80, 0.7)';
+      ctx.beginPath();
+      ctx.moveTo(btnX + 4, btnY);
+      ctx.lineTo(btnX + btnW - 4, btnY);
+      ctx.arcTo(btnX + btnW, btnY, btnX + btnW, btnY + 4, 4);
+      ctx.lineTo(btnX + btnW, btnY + btnH - 4);
+      ctx.arcTo(btnX + btnW, btnY + btnH, btnX + btnW - 4, btnY + btnH, 4);
+      ctx.lineTo(btnX + 4, btnY + btnH);
+      ctx.arcTo(btnX, btnY + btnH, btnX, btnY + btnH - 4, 4);
+      ctx.lineTo(btnX, btnY + 4);
+      ctx.arcTo(btnX, btnY, btnX + 4, btnY, 4);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = canAfford ? '#ffffff' : '#888';
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`\u2B06 $${upgCost}`, bx, btnY + 11);
+    } else {
+      ctx.fillStyle = '#aaddff';
+      ctx.font = '10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('MAX LEVEL', bx, top + bh - 8);
+    }
+
     ctx.restore();
   }
 
@@ -2588,5 +3346,129 @@ export class Renderer {
 
     // Camera target: negative of world offset so camera centers on this point
     return { worldX: -isoX, worldY: -isoY };
+  }
+
+  // ─── Ambient life effects — "Ship It" Sam ─────────────────────
+
+  _drawAmbientEffects(ctx, x, y, height, building) {
+    const t = building.totalTime || 0;
+    const config = BUILDING_CONFIGS[building.type];
+    if (!config) return;
+
+    // 1. Chimney smoke wisps for industrial buildings
+    if (config.zone === 'industrial' && building.level >= 1) {
+      this._drawChimneySmoke(ctx, x, y, height, t);
+    }
+
+    // 2. Rooftop birds on tall buildings (level 3+, height > 50)
+    if (height > 50 && building.level >= 3) {
+      this._drawRooftopBirds(ctx, x, y, height, t, building);
+    }
+
+    // 3. Waving flags on castle, hotel, tower
+    if (building.type === 'castle' || building.type === 'hotel' || building.type === 'tower') {
+      this._drawWavingFlag(ctx, x, y, height, t, building.type);
+    }
+  }
+
+  _drawChimneySmoke(ctx, x, y, height, t) {
+    // 3 smoke wisps rising from chimney area, staggered in time
+    for (let i = 0; i < 3; i++) {
+      const phase = (t * 0.8 + i * 2.1) % 4.0; // 4s cycle per wisp
+      if (phase > 3.0) continue; // gap between wisps
+      const progress = phase / 3.0; // 0..1
+      const alpha = (1 - progress) * 0.25;
+      const smokeX = x + 6 + Math.sin(t * 0.5 + i * 1.7) * (3 + progress * 5);
+      const smokeY = y - height - 4 - progress * 25;
+      const size = 2 + progress * 3;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#aaaaaa';
+      ctx.beginPath();
+      ctx.arc(Math.floor(smokeX), Math.floor(smokeY), size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  _drawRooftopBirds(ctx, x, y, height, t, building) {
+    // Use building's seed for deterministic bird timing
+    const seed = building.windowSeed || 0;
+    const birdPhase = (t + seed) % 12; // 12s cycle
+
+    // Bird sits on roof for 8s, then flies away for 4s
+    if (birdPhase > 10) return; // no bird visible in gap
+
+    const bx = x + Math.sin(seed * 7.3) * 8;
+    let by = y - height - 2;
+    let birdAlpha = 0.7;
+
+    if (birdPhase > 8) {
+      // Flying away phase (2s)
+      const flyT = (birdPhase - 8) / 2;
+      by -= flyT * 20;
+      const flyX = bx + flyT * 15 * (seed > 500 ? 1 : -1);
+      birdAlpha = 0.7 * (1 - flyT);
+      this._drawBirdShape(ctx, Math.floor(flyX), Math.floor(by), birdAlpha, t);
+      return;
+    }
+
+    // Sitting on roof — slight head bob
+    by += Math.sin(t * 3 + seed) * 0.5;
+    this._drawBirdShape(ctx, Math.floor(bx), Math.floor(by), birdAlpha, t);
+  }
+
+  _drawBirdShape(ctx, bx, by, alpha, t) {
+    // Tiny 3-pixel V shape
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    const wingFlap = Math.sin(t * 8) * 1.5;
+    ctx.moveTo(bx - 3, by - 1 + wingFlap);
+    ctx.lineTo(bx, by);
+    ctx.lineTo(bx + 3, by - 1 - wingFlap);
+    ctx.stroke();
+    // Body dot
+    ctx.fillStyle = '#444';
+    ctx.fillRect(bx, by, 1, 1);
+    ctx.globalAlpha = 1;
+  }
+
+  _drawWavingFlag(ctx, x, y, height, t, type) {
+    // Flag pole position varies by type
+    let poleX = x;
+    let poleBaseY = y - height - 2;
+    const poleH = 8;
+
+    if (type === 'castle') {
+      poleX = x - 4; // castle turret
+    } else if (type === 'hotel') {
+      poleX = x + 5;
+    } else {
+      poleX = x;
+    }
+
+    const flagColor = type === 'castle' ? '#dd2222' : type === 'hotel' ? '#ffcc00' : '#3366cc';
+
+    // Pole
+    ctx.fillStyle = '#888';
+    ctx.fillRect(Math.floor(poleX), Math.floor(poleBaseY - poleH), 1, poleH);
+
+    // Flag — 3 points, wave effect
+    const flagW = 7;
+    const flagH = 4;
+    const wave = Math.sin(t * 3) * 1.5;
+    const wave2 = Math.sin(t * 3 + 1) * 1;
+
+    ctx.fillStyle = flagColor;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(Math.floor(poleX) + 1, Math.floor(poleBaseY - poleH));
+    ctx.lineTo(Math.floor(poleX) + 1 + flagW, Math.floor(poleBaseY - poleH + flagH / 2 + wave));
+    ctx.lineTo(Math.floor(poleX) + 1 + flagW * 0.5, Math.floor(poleBaseY - poleH + flagH / 2 + wave2));
+    ctx.lineTo(Math.floor(poleX) + 1, Math.floor(poleBaseY - poleH + flagH));
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
 }

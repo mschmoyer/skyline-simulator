@@ -76,6 +76,14 @@ export class HappinessSystem {
       else if (deco.type === 'pond') happiness += POND_BONUS;
     }
 
+    // Landmark happiness bonuses — "Ship It" Sam
+    for (const b of grid.buildings) {
+      const config = BUILDING_CONFIGS[b.type];
+      if (config && config.happinessBonus) {
+        happiness += config.happinessBonus;
+      }
+    }
+
     // Zone balance (reuse existing calculation)
     const zoneSpread = this._getZoneSpread();
     if (zoneSpread > 0.3) {

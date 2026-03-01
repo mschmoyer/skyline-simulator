@@ -19,13 +19,17 @@ import { HappinessSystem } from './happiness.js';  // — "Juice" Jenny — happ
 import { SaveManager } from './saveManager.js';    // — "Ship It" Sam — persistent save/load
 import { PauseMenu } from '../ui/pauseMenu.js';   // — "Ship It" Sam — in-game pause overlay
 import { AchievementSystem } from './achievements.js'; // — Mia — persistent achievements with gallery
+import { StatsDashboard } from '../ui/statsDashboard.js'; // — "Ship It" Sam — city stats panel
+import { Tutorial } from '../ui/tutorial.js'; // — "Juice" Jenny — visual onboarding
+import { NotificationFeed } from '../ui/notificationFeed.js'; // — "Juice" Jenny — city news ticker
 
-// Tier definitions: threshold is totalCoinsEarned needed — Sam
+// Tier definitions: threshold is totalCoinsEarned needed
+// Tuned for a longer progression curve — reaching tier 4 should feel like a real achievement
 const TIERS = [
   { tier: 1, threshold: 0,    types: ['house', 'shop'] },
-  { tier: 2, threshold: 100,  types: ['office', 'apartment', 'powerPlant', 'waterTower', 'lighthouse', 'ferrisWheel'] },
-  { tier: 3, threshold: 500,  types: ['hotel', 'tower', 'castle', 'rocketLaunchpad'] },
-  { tier: 4, threshold: 2000, types: ['skyscraper', 'megatower'] },
+  { tier: 2, threshold: 250,  types: ['office', 'apartment', 'powerPlant', 'waterTower', 'lighthouse', 'ferrisWheel'] },
+  { tier: 3, threshold: 1500, types: ['hotel', 'tower', 'castle', 'rocketLaunchpad'] },
+  { tier: 4, threshold: 5000, types: ['skyscraper', 'megatower'] },
 ];
 
 export { TIERS };
@@ -42,15 +46,24 @@ export class Game {
     this.totalCoinsEarned = 0; // cumulative, never decreases
     this.currentTier = 1;
 
-    this.grid = new Grid(16, 16);
+    this.grid = new Grid(32, 32);
     this.selectedBuildingType = null;
     this.selectedDecorationType = null; // — "Ship It" Sam
     this.placementMode = 'building'; // 'building' or 'decoration' — Sam
+
+    // Tool mode: 'build', 'bulldoze', 'inspect' — "Juice" Jenny
+    this.currentTool = 'build';
 
     // Demolish long-press state — "Buttons" Boris
     this.demolishTarget = null;    // { gridX, gridY } of building being held
     this.demolishTimer = 0;        // seconds held so far
     this.demolishDuration = 3;     // seconds required to demolish
+
+    // Failed placement visual feedback — "Buttons" Boris
+    this.failEffect = null;        // { gridX, gridY, timer } or null
+
+    // Canvas inspect bubble — "Buttons" Boris
+    this.inspectBubble = null;     // { gridX, gridY } or null
 
     // Systems
     this.dayNightCycle = new DayNightCycle(120); // Full day in 120s — Sam
@@ -68,6 +81,7 @@ export class Game {
     this.vehicles = new VehicleSystem(this);  // "Buttons" Boris — ambient sky vehicles
     this.autoRoads = new AutoRoadSystem(this.grid); // "Ship It" Sam — auto-generated roads
     this.grid.autoRoadSystem = this.autoRoads; // back-ref for income bonus
+    this._setupStarterRoads();
     this.population = new PopulationSystem(this); // — "Juice" Jenny — tiny sparkly citizens!
     this.grid.populationSystem = this.population; // back-ref for Thriving City bonus
     this.utilities = new UtilitySystem(this.grid); // — "Buttons" Boris — utility coverage
@@ -77,6 +91,9 @@ export class Game {
     this.saveManager = new SaveManager(this);       // — "Ship It" Sam — persistent save/load
     this.pauseMenu = new PauseMenu(this);           // — "Ship It" Sam — in-game pause overlay
     this.achievements = new AchievementSystem(this); // — Mia — persistent achievements with gallery
+    this.statsDashboard = new StatsDashboard(this); // — "Ship It" Sam — city stats panel
+    this.tutorial = new Tutorial(this); // — "Juice" Jenny — visual onboarding
+    this.notifications = new NotificationFeed(); // — "Juice" Jenny — city news ticker
 
     // Escape key toggles pause — Sam
     window.addEventListener('keydown', (e) => {
@@ -84,10 +101,80 @@ export class Game {
         e.preventDefault();
         this.pauseMenu.toggle();
       }
+      // Tool switching: 1=Build, 2=Bulldoze, 3=Inspect — "Juice" Jenny
+      if (e.key === '1') this.setTool('build');
+      if (e.key === '2') this.setTool('bulldoze');
+      if (e.key === '3') this.setTool('inspect');
     });
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  // City block grid starter roads — "Ship It" Sam
+  _setupStarterRoads() {
+    const w = this.grid.width;
+    const h = this.grid.height;
+    const positions = [];
+    const seen = new Set();
+
+    // Cover center 65% of map, leaving edges open for expansion
+    const margin = Math.floor(w * 0.175);
+    const startX = margin;
+    const endX = w - margin - 1;
+    const startY = margin;
+    const endY = h - margin - 1;
+
+    // Street spacing — creates ~4x4 block pattern on 32x32
+    const spacing = 7;
+
+    // Center avenues
+    const cx = Math.floor(w / 2);
+    const cy = Math.floor(h / 2);
+
+    // Horizontal street Y positions (center + spaced lines)
+    const hStreets = [cy];
+    for (let off = spacing; cy - off >= startY; off += spacing) {
+      hStreets.push(cy - off);
+    }
+    for (let off = spacing; cy + off <= endY; off += spacing) {
+      hStreets.push(cy + off);
+    }
+
+    // Vertical street X positions (center + spaced lines)
+    const vStreets = [cx];
+    for (let off = spacing; cx - off >= startX; off += spacing) {
+      vStreets.push(cx - off);
+    }
+    for (let off = spacing; cx + off <= endX; off += spacing) {
+      vStreets.push(cx + off);
+    }
+
+    const addRoad = (x, y) => {
+      const key = `${x},${y}`;
+      if (seen.has(key)) return;
+      if (x < 0 || x >= w || y < 0 || y >= h) return;
+      if (this.grid.isWater(x, y)) return;
+      seen.add(key);
+      positions.push({ x, y });
+    };
+
+    // Lay horizontal streets
+    for (const sy of hStreets) {
+      for (let x = startX; x <= endX; x++) {
+        addRoad(x, sy);
+      }
+    }
+
+    // Lay vertical streets
+    for (const sx of vStreets) {
+      for (let y = startY; y <= endY; y++) {
+        addRoad(sx, y);
+      }
+    }
+
+    this.autoRoads.setStarterRoads(positions);
+    this.autoRoads.recompute();
   }
 
   resize() {
@@ -152,17 +239,45 @@ export class Game {
     // Update happiness system — SPARKLE city vibes! — "Juice" Jenny
     this.happiness.update(dt);
 
+    // Notification feed: check happiness and income thresholds (throttled) — "Juice" Jenny
+    if (this.notifications) {
+      this._notifTimer = (this._notifTimer || 0) + dt;
+      if (this._notifTimer >= 1) {
+        this._notifTimer = 0;
+        this.notifications.checkHappiness(this.happiness.happiness);
+        this.notifications.checkIncome(this.grid.calculateIncome());
+      }
+    }
+
     // Autosave timer — "Ship It" Sam
     this.saveManager.update(dt);
 
     // Demolish long-press timer — "Buttons" Boris
     this.updateDemolish(dt);
 
+    // Fail effect timer decay — "Buttons" Boris
+    if (this.failEffect) {
+      this.failEffect.timer -= dt;
+      if (this.failEffect.timer <= 0) this.failEffect = null;
+    }
+
     // Check and display achievements — Mia
     this.achievements.update(dt);
 
+    // City stats dashboard — "Ship It" Sam
+    this.statsDashboard.update(dt);
+
     // Smooth camera interpolation -- "Lint" Linda
     this.camera.update(dt);
+
+    // City ambient soundscape — "Beats" Benny
+    this.audio._ambientUpdateTimer = (this.audio._ambientUpdateTimer || 0) + dt;
+    if (this.audio._ambientUpdateTimer >= 2.0) {
+      this.audio._ambientUpdateTimer = 0;
+      const timeOfDay = this.dayNightCycle.getTimeOfDay();
+      const isNight = timeOfDay < 0.2 || timeOfDay > 0.8;
+      this.audio.updateCityAmbient(this.grid.buildings.length, isNight);
+    }
 
     // Poll gamepad state every frame (Gamepad API requires polling)
     this.input.updateGamepad(dt);
@@ -246,11 +361,12 @@ export class Game {
     }
     if (newTier > this.currentTier) {
       this.currentTier = newTier;
-      this.audio.play('milestone');
+      this.audio.play('tierUnlock', { tier: newTier });
       // Tell UI to flash newly unlocked buttons
       if (this.ui.onTierUnlock) {
         this.ui.onTierUnlock(newTier);
       }
+      if (this.notifications) this.notifications.notifyTierUnlock(newTier);
     }
   }
 
@@ -271,6 +387,9 @@ export class Game {
         this.autoRoads.recompute(); // — "Ship It" Sam
         this.utilities.recompute(); // — "Buttons" Boris
         this.audio.playAt('place', this._getScreenX(gridX, gridY), this.canvas.width);
+        if (this.tutorial) this.tutorial.notifyAction('placeBuilding');
+        const config = BUILDING_CONFIGS[type];
+        if (this.notifications && config) this.notifications.notifyPlacement(config.name);
         return true;
       }
     }
@@ -294,6 +413,13 @@ export class Game {
     return false;
   }
 
+  // Trigger failed-placement feedback: red X, bonk sound, camera shake — "Buttons" Boris
+  showFailEffect(gridX, gridY) {
+    this.failEffect = { gridX, gridY, timer: 0.5 };
+    this.audio.playAt('bonk', this._getScreenX(gridX, gridY), this.canvas.width);
+    this.camera.shake(2, 0.2);
+  }
+
   upgradeBuilding(gridX, gridY) {
     const building = this.grid.getBuilding(gridX, gridY);
     if (building && building.level < building.maxLevel) {
@@ -307,8 +433,46 @@ export class Game {
         building.triggerUpgradeFlash();
         this.utilities.recompute(); // — "Buttons" Boris
         this.audio.playAt('upgrade', this._getScreenX(gridX, gridY), this.canvas.width, { level: building.level });
+        if (this.tutorial) this.tutorial.notifyAction('upgradeBuilding');
+        const config = BUILDING_CONFIGS[building.type];
+        if (this.notifications && config) this.notifications.notifyUpgrade(config.name, building.level);
         return true;
       }
+    }
+    return false;
+  }
+
+  // Set active tool and notify UI — "Juice" Jenny
+  setTool(tool) {
+    if (tool !== this.currentTool) {
+      this.audio.play('toolSwitch');
+    }
+    this.currentTool = tool;
+    // Dismiss inspect bubble when switching away — "Buttons" Boris
+    if (tool !== 'inspect') this.inspectBubble = null;
+    if (this.ui && this.ui.onToolChange) {
+      this.ui.onToolChange(tool);
+    }
+  }
+
+  // Instant bulldoze for bulldoze tool — "Juice" Jenny
+  bulldozeAt(gridX, gridY) {
+    const building = this.grid.getBuilding(gridX, gridY);
+    if (building) {
+      this.audio.playAt('bulldoze', this._getScreenX(gridX, gridY), this.canvas.width);
+      this._finishDemolish(gridX, gridY, building);
+      return true;
+    }
+    // Try removing a decoration
+    const deco = this.grid.getDecoration(gridX, gridY);
+    if (deco) {
+      const refund = Math.floor(deco.cost * 0.5);
+      this.coins += refund;
+      if (refund > 0) this.particles.spawn(120, 60, `+$${refund}`);
+      this.grid.removeDecoration(gridX, gridY);
+      this.autoRoads.recompute();
+      this.audio.playAt('bulldoze', this._getScreenX(gridX, gridY), this.canvas.width);
+      return true;
     }
     return false;
   }
@@ -361,6 +525,9 @@ export class Game {
       );
     }
 
+    const config = BUILDING_CONFIGS[building.type];
+    if (this.notifications && config) this.notifications.notifyDemolish(config.name, refund);
+
     this.grid.removeBuilding(gridX, gridY);
     this.autoRoads.recompute();
     this.utilities.recompute();
@@ -380,7 +547,10 @@ export class Game {
   }
 
   getUpgradeCost(building) {
-    return building.level * 15 + 10;
+    // Quadratic scaling: early upgrades are cheap, late upgrades require real investment
+    // Level 1->2: 20, 2->3: 35, 3->4: 55, 4->5: 80, 5->6: 110, ...
+    // Level 10->11: 275, 15->16: 480, 20->21: 735, 24->25: 975
+    return Math.floor(building.level * building.level * 2.5 + building.level * 10 + 5);
   }
 
   // Reset all state to a fresh game — "Ship It" Sam
@@ -391,6 +561,7 @@ export class Game {
     this.selectedBuildingType = null;
     this.selectedDecorationType = null;
     this.placementMode = 'building';
+    this.currentTool = 'build';
 
     // Clear grid
     const grid = this.grid;
@@ -412,8 +583,8 @@ export class Game {
     // Reset camera to center
     this.camera.centerOnGrid(grid.width / 2, grid.height / 2);
 
-    // Recompute derived systems
-    this.autoRoads.recompute();
+    // Recompute derived systems with starter roads
+    this._setupStarterRoads();
     this.utilities.recompute();
 
     // Rebuild UI

@@ -75,8 +75,8 @@ export class InputHandler {
     const tileW = renderer.tileWidth;
     const tileH = renderer.tileHeight;
 
-    const gridX = Math.floor((relX / tileW + relY / tileH) / 2);
-    const gridY = Math.floor((relY / tileH - relX / tileW) / 2);
+    const gridX = Math.floor(relX / tileW + relY / tileH);
+    const gridY = Math.floor(relY / tileH - relX / tileW);
 
     return { gridX, gridY };
   }
@@ -112,8 +112,8 @@ export class InputHandler {
       return;
     }
 
-    // Left-click on existing building starts demolish long-press — "Buttons" Boris
-    if (e.button === 0) {
+    // Left-click on existing building starts demolish long-press (build tool only) — "Buttons" Boris
+    if (e.button === 0 && this.game.currentTool === 'build') {
       const { gridX, gridY } = this.screenToGrid(e.clientX, e.clientY);
       const building = this.game.grid.getBuilding(gridX, gridY);
       if (building) {
@@ -175,18 +175,53 @@ export class InputHandler {
       return; // collected the gift, skip normal click handling
     }
 
+    // Dispatch based on active tool — "Juice" Jenny
+    const tool = this.game.currentTool;
+
+    if (tool === 'bulldoze') {
+      this.game.bulldozeAt(gridX, gridY);
+      return;
+    }
+
+    if (tool === 'inspect') {
+      const inspected = this.game.grid.getBuilding(gridX, gridY);
+      if (inspected) {
+        this.game.audio.playAt('inspect', this.game._getScreenX(gridX, gridY), this.game.canvas.width);
+        // Check if tapping the upgrade button area on an already-open bubble
+        if (this.game.inspectBubble &&
+            this.game.inspectBubble.gridX === gridX &&
+            this.game.inspectBubble.gridY === gridY) {
+          // Try upgrade instead of re-opening
+          this.game.upgradeBuilding(gridX, gridY);
+          // Refresh bubble (level may have changed)
+          this.game.inspectBubble = { gridX, gridY };
+          return;
+        }
+        this.game.inspectBubble = { gridX, gridY };
+      } else {
+        // Tap empty tile = dismiss bubble
+        this.game.inspectBubble = null;
+      }
+      return;
+    }
+
+    // 'build' tool — original behavior
     const cell = this.game.grid.getCell(gridX, gridY);
     const building = cell && !cell.isDecoration ? cell : null;
 
     if (building) {
-      // Click existing building = upgrade
-      this.game.upgradeBuilding(gridX, gridY);
+      // Click existing building = show info bubble with upgrade button — "Juice" Jenny
+      if (this.game.ui && this.game.ui.showBuildingBubble) {
+        this.game.ui.showBuildingBubble(gridX, gridY);
+      }
     } else if (this.game.placementMode === 'decoration' && this.game.selectedDecorationType) {
       // Place decoration -- "Ship It" Sam
-      this.game.placeDecoration(gridX, gridY, this.game.selectedDecorationType);
+      const ok = this.game.placeDecoration(gridX, gridY, this.game.selectedDecorationType);
+      if (!ok) this.game.showFailEffect(gridX, gridY);
     } else if (this.game.placementMode === 'building' && this.game.selectedBuildingType) {
       // Place new building
-      this.game.placeBuilding(gridX, gridY, this.game.selectedBuildingType);
+      const ok = this.game.placeBuilding(gridX, gridY, this.game.selectedBuildingType);
+      if (!ok) this.game.showFailEffect(gridX, gridY);
     }
   }
 
@@ -201,16 +236,18 @@ export class InputHandler {
       this._lastPinchDist = this._getTouchDistance(this._touches[0], this._touches[1]);
       this._lastTouchCenter = this._getTouchCenter(this._touches[0], this._touches[1]);
     } else if (this._touches.length === 1) {
-      // Single touch: start demolish long-press if on a building — "Buttons" Boris
+      // Single touch: start demolish long-press if on a building (build tool only) — "Buttons" Boris
       this._lastTouchCenter = null;
-      const touch = this._touches[0];
-      const { gridX, gridY } = this.screenToGrid(touch.clientX, touch.clientY);
-      const building = this.game.grid.getBuilding(gridX, gridY);
-      if (building) {
-        this._longPressActive = true;
-        this._longPressGridX = gridX;
-        this._longPressGridY = gridY;
-        this.game.startDemolish(gridX, gridY);
+      if (this.game.currentTool === 'build') {
+        const touch = this._touches[0];
+        const { gridX, gridY } = this.screenToGrid(touch.clientX, touch.clientY);
+        const building = this.game.grid.getBuilding(gridX, gridY);
+        if (building) {
+          this._longPressActive = true;
+          this._longPressGridX = gridX;
+          this._longPressGridY = gridY;
+          this.game.startDemolish(gridX, gridY);
+        }
       }
     }
   }
