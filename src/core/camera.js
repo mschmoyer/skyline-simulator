@@ -1,0 +1,123 @@
+/**
+ * Camera - Handles pan and zoom for navigating the expanded grid.
+ * Smooth lerp transitions because we're not savages who snap cameras. -- "Lint" Linda
+ */
+export class Camera {
+  constructor(gridWidth, gridHeight, tileWidth, tileHeight) {
+    // Current position (world-space pixel offset)
+    this.x = 0;
+    this.y = 0;
+
+    // Target position for smooth lerp
+    this.targetX = 0;
+    this.targetY = 0;
+
+    // Zoom — start fully zoomed in, allow even closer
+    this.zoom = 2.0;
+    this.targetZoom = 2.0;
+    this.minZoom = 0.4;
+    this.maxZoom = 3.5;
+    this.zoomStep = 0.15;
+
+    // Lerp speed (0..1 range per frame, higher = snappier)
+    this.lerpSpeed = 8;
+
+    // Grid dimensions for clamping
+    this.gridWidth = gridWidth;
+    this.gridHeight = gridHeight;
+    this.tileWidth = tileWidth;
+    this.tileHeight = tileHeight;
+
+    // Compute a generous bounding box for how far the camera can wander.
+    // The isometric grid spans roughly:
+    //   x: -(gridHeight * tileWidth/2) .. +(gridWidth * tileWidth/2)
+    //   y: 0 .. (gridWidth + gridHeight) * tileHeight/2
+    // We add padding so you can see the edges comfortably.
+    const padding = 200;
+    this.maxPanX = (gridWidth + gridHeight) * (tileWidth / 2) + padding;
+    this.maxPanY = (gridWidth + gridHeight) * (tileHeight / 2) + padding;
+  }
+
+  /**
+   * Pan the camera by a screen-space delta (e.g., from mouse drag).
+   * Delta is divided by zoom so dragging feels consistent at any zoom level.
+   */
+  pan(dx, dy) {
+    this.targetX -= dx / this.zoom;
+    this.targetY -= dy / this.zoom;
+    this._clampTarget();
+  }
+
+  /**
+   * Jump the camera to an absolute world position (used by mini-map clicks).
+   */
+  jumpTo(worldX, worldY) {
+    this.targetX = worldX;
+    this.targetY = worldY;
+    this._clampTarget();
+  }
+
+  /**
+   * Center the camera on a specific grid cell.
+   */
+  centerOnGrid(gridX, gridY) {
+    // Convert grid to local iso coords (before screen centering)
+    const worldX = (gridX - gridY) * (this.tileWidth / 2);
+    const worldY = (gridX + gridY) * (this.tileHeight / 2);
+    this.targetX = -worldX;
+    this.targetY = -worldY;
+    // Snap immediately for initial positioning
+    this.x = this.targetX;
+    this.y = this.targetY;
+  }
+
+  zoomIn() {
+    this.targetZoom = Math.min(this.maxZoom, this.targetZoom + this.zoomStep);
+  }
+
+  zoomOut() {
+    this.targetZoom = Math.max(this.minZoom, this.targetZoom - this.zoomStep);
+  }
+
+  setZoom(level) {
+    this.targetZoom = Math.max(this.minZoom, Math.min(this.maxZoom, level));
+  }
+
+  /**
+   * Zoom toward/away from a specific screen point (for scroll-wheel zoom).
+   * This keeps the point under the cursor stable.
+   */
+  zoomAtPoint(delta, screenX, screenY, canvasWidth, canvasHeight) {
+    const oldZoom = this.targetZoom;
+    const newZoom = Math.max(this.minZoom, Math.min(this.maxZoom, oldZoom + delta));
+    if (newZoom === oldZoom) return;
+
+    // World point under cursor before zoom change
+    const cx = canvasWidth / 2;
+    const cy = canvasHeight / 3;
+    const worldX = (screenX - cx) / oldZoom - this.targetX;
+    const worldY = (screenY - cy) / oldZoom - this.targetY;
+
+    // After zoom change, adjust camera so that same world point stays under cursor
+    this.targetX = (screenX - cx) / newZoom - worldX;
+    this.targetY = (screenY - cy) / newZoom - worldY;
+
+    this.targetZoom = newZoom;
+    this._clampTarget();
+  }
+
+  /**
+   * Smoothly interpolate current values toward targets. Call once per frame.
+   */
+  update(dt) {
+    const t = 1 - Math.exp(-this.lerpSpeed * dt);
+    this.x += (this.targetX - this.x) * t;
+    this.y += (this.targetY - this.y) * t;
+    this.zoom += (this.targetZoom - this.zoom) * t;
+  }
+
+  _clampTarget() {
+    this.targetX = Math.max(-this.maxPanX, Math.min(this.maxPanX, this.targetX));
+    this.targetY = Math.max(-this.maxPanY, Math.min(this.maxPanY, this.targetY));
+  }
+}
