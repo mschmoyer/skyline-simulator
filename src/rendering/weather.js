@@ -35,6 +35,10 @@ export class WeatherSystem {
     this._rainbowFade = 0;        // 0-1 fade in/out
     this._prevState = 'clear';    // track previous weather to detect rain->clear
     this._rainbowDuration = 18;   // seconds visible
+
+    // Puddle state — small reflective pools on ground after rain
+    this._puddles = [];
+    this._puddleDuration = 20;    // seconds until fully dried
   }
 
   _initClouds() {
@@ -98,11 +102,24 @@ export class WeatherSystem {
         this.stateDuration = 60 + Math.random() * 60;
         this.intensity = this.state === 'clear' ? 0 : 1;
 
-        // Trigger rainbow when rain clears
+        // Trigger rainbow and puddles when rain clears
         if (this._prevState === 'rain' && (this.state === 'clear' || this.state === 'cloudy')) {
           this._rainbowActive = true;
           this._rainbowTimer = this._rainbowDuration;
           this._rainbowFade = 0;
+          this.game.audio.play('rainbowChime');
+
+          // Spawn puddles on random ground tiles
+          this._puddles = [];
+          const grid = this.game.grid;
+          const PUDDLE_COUNT = 10;
+          for (let i = 0; i < PUDDLE_COUNT; i++) {
+            const gx = Math.floor(Math.random() * grid.width);
+            const gy = Math.floor(Math.random() * grid.height);
+            const terrain = grid.getTerrain(gx, gy);
+            if (terrain === 'water' || terrain === 'riverbank') continue;
+            this._puddles.push({ gridX: gx, gridY: gy, life: this._puddleDuration });
+          }
         }
       }
     }
@@ -139,6 +156,14 @@ export class WeatherSystem {
       if (this._rainbowTimer <= 0) {
         this._rainbowActive = false;
         this._rainbowFade = 0;
+      }
+    }
+
+    // Puddle update — shrink and remove
+    for (let i = this._puddles.length - 1; i >= 0; i--) {
+      this._puddles[i].life -= dt;
+      if (this._puddles[i].life <= 0) {
+        this._puddles.splice(i, 1);
       }
     }
   }

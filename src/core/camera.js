@@ -36,6 +36,12 @@ export class Camera {
     const padding = 200;
     this.maxPanX = (gridWidth + gridHeight) * (tileWidth / 2) + padding;
     this.maxPanY = (gridWidth + gridHeight) * (tileHeight / 2) + padding;
+
+    // Isometric view rotation (0-3, 90-degree increments) — "Juice" Jenny
+    this.rotation = 0;
+    this.targetRotation = 0;
+    this.rotationAngle = 0;       // smooth interpolated angle (radians, 0/PI_2/PI/3PI_2)
+    this.targetRotationAngle = 0;
   }
 
   /**
@@ -69,6 +75,18 @@ export class Camera {
     // Snap immediately for initial positioning
     this.x = this.targetX;
     this.y = this.targetY;
+  }
+
+  // Rotate view 90 degrees counter-clockwise — "Juice" Jenny
+  rotateLeft() {
+    this.targetRotation = (this.targetRotation + 3) % 4; // +3 = -1 mod 4
+    this.targetRotationAngle = this.targetRotation * Math.PI / 2;
+  }
+
+  // Rotate view 90 degrees clockwise — "Juice" Jenny
+  rotateRight() {
+    this.targetRotation = (this.targetRotation + 1) % 4;
+    this.targetRotationAngle = this.targetRotation * Math.PI / 2;
   }
 
   zoomIn() {
@@ -114,6 +132,23 @@ export class Camera {
     this.x += (this.targetX - this.x) * t;
     this.y += (this.targetY - this.y) * t;
     this.zoom += (this.targetZoom - this.zoom) * t;
+
+    // Smooth rotation lerp — "Juice" Jenny
+    const angleDiff = this.targetRotationAngle - this.rotationAngle;
+    if (Math.abs(angleDiff) > 0.001) {
+      // Handle wrapping: shortest path around the circle
+      let delta = angleDiff;
+      if (delta > Math.PI) delta -= Math.PI * 2;
+      if (delta < -Math.PI) delta += Math.PI * 2;
+      this.rotationAngle += delta * Math.min(1, t * 2);
+      // Snap when close enough
+      if (Math.abs(this.targetRotationAngle - this.rotationAngle) < 0.01) {
+        this.rotationAngle = this.targetRotationAngle;
+        this.rotation = this.targetRotation;
+      }
+    } else {
+      this.rotation = this.targetRotation;
+    }
 
     // Camera shake decay — "Buttons" Boris
     if (this.shakeTimer > 0) {

@@ -2,8 +2,15 @@ import { BUILDING_CONFIGS, ZONE_COLORS } from '../core/building.js';
 import { DECORATION_CONFIGS } from '../core/decoration.js';
 import { TIERS } from '../core/game.js';
 
-// All building types in display order — Sam
-const ALL_BUILDING_TYPES = ['house', 'shop', 'office', 'apartment', 'powerPlant', 'waterTower', 'lighthouse', 'ferrisWheel', 'hotel', 'tower', 'castle', 'rocketLaunchpad', 'skyscraper', 'megatower'];
+// Building types grouped by RCI zone for palette display
+const ZONE_GROUPS = [
+  { zone: 'residential', color: '#50c850', label: 'R', types: ['house', 'apartment'] },
+  { zone: 'commercial',  color: '#508cff', label: 'C', types: ['shop', 'hotel'] },
+  { zone: 'industrial',  color: '#ffa03c', label: 'I', types: ['office', 'tower', 'skyscraper', 'megatower'] },
+  { zone: 'utility',     color: '#cccccc', label: 'U', types: ['powerPlant', 'waterTower'] },
+  { zone: 'landmark',    color: '#ff88cc', label: 'L', types: ['lighthouse', 'ferrisWheel', 'castle', 'rocketLaunchpad'] },
+];
+const ALL_BUILDING_TYPES = ZONE_GROUPS.flatMap(g => g.types);
 
 // All decoration types — "Ship It" Sam
 const ALL_DECORATION_TYPES = ['park', 'fountain', 'road', 'pond'];
@@ -135,21 +142,21 @@ export class UIManager {
     btn.dataset.type = type;
     btn.dataset.isBuilding = isBuilding ? '1' : '0';
     btn.style.cssText = `
-      width: 70px; height: 70px; flex-shrink: 0;
+      width: 52px; height: 52px; flex-shrink: 0;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      padding: 4px 2px; font-family: monospace;
+      padding: 2px; font-family: monospace;
       background: ${color}22; color: ${color}; border: 2px solid ${color};
-      border-radius: 12px; cursor: pointer; transition: all 0.15s;
-      line-height: 1.1; gap: 2px;
+      border-radius: 10px; cursor: pointer; transition: all 0.15s;
+      line-height: 1.1; gap: 1px;
     `;
 
     const emojiSpan = document.createElement('span');
-    emojiSpan.style.cssText = 'font-size: 28px; line-height: 1;';
+    emojiSpan.style.cssText = 'font-size: 22px; line-height: 1;';
     emojiSpan.textContent = emoji;
     btn.appendChild(emojiSpan);
 
     const costSpan = document.createElement('span');
-    costSpan.style.cssText = 'font-size: 14px; line-height: 1; color: inherit; font-weight: bold;';
+    costSpan.style.cssText = 'font-size: 11px; line-height: 1; color: inherit; font-weight: bold;';
     costSpan.textContent = `$${cost}`;
     btn.appendChild(costSpan);
 
@@ -214,6 +221,53 @@ export class UIManager {
     this._statsRow.appendChild(this._tierIcon);
     this.statusBar.appendChild(this._statsRow);
 
+    // RCI demand bars and city stats row
+    this._rciRow = document.createElement('div');
+    this._rciRow.style.cssText = `
+      display: flex; gap: 8px; margin-top: 4px;
+      font-family: monospace; font-size: 12px; align-items: center;
+    `;
+    this._rciLabels = {};
+    this._rciBars = {};
+    const RCI_DEFS = [
+      { key: 'pop', label: 'Pop', color: '#50c850' },
+      { key: 'jobs', label: 'Jobs', color: '#ffa03c' },
+      { key: 'shops', label: 'Shops', color: '#508cff' },
+    ];
+    for (const def of RCI_DEFS) {
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'display:flex; flex-direction:column; gap:1px; min-width:52px;';
+      const lbl = document.createElement('div');
+      lbl.style.cssText = `color:${def.color}; font-size:11px; text-shadow:1px 1px #000;`;
+      lbl.textContent = `${def.label}: 0`;
+      const barBg = document.createElement('div');
+      barBg.style.cssText = 'width:52px; height:5px; background:rgba(255,255,255,0.1); border-radius:3px; overflow:hidden;';
+      const barFill = document.createElement('div');
+      barFill.style.cssText = `width:0%; height:100%; background:${def.color}; border-radius:3px; transition:width 0.3s;`;
+      barBg.appendChild(barFill);
+      wrap.appendChild(lbl);
+      wrap.appendChild(barBg);
+      this._rciLabels[def.key] = lbl;
+      this._rciBars[def.key] = barFill;
+      this._rciRow.appendChild(wrap);
+    }
+    this.statusBar.appendChild(this._rciRow);
+
+    // Speed control display — "Ship It" Sam
+    this._speedDisplay = document.createElement('span');
+    this._speedDisplay.textContent = '\u25B6';
+    this._speedDisplay.style.cssText = `
+      color: #adf; font-size: 14px; cursor: pointer;
+      margin-left: 10px; text-shadow: 1px 1px #000;
+      user-select: none;
+    `;
+    this._speedDisplay.title = 'Game Speed ([ / ])';
+    this._speedDisplay.addEventListener('click', () => {
+      const next = this.game.gameSpeed >= 3 ? 1 : this.game.gameSpeed + 1;
+      this.game.setGameSpeed(next);
+    });
+    this.statusBar.appendChild(this._speedDisplay);
+
     this._displayedPop = 0;
 
     // Bottom toolbar — tools on left, palette on right
@@ -222,45 +276,59 @@ export class UIManager {
       position: absolute; bottom: 16px; left: 50%;
       transform: translateX(-50%);
       max-width: 94vw;
-      background: rgba(0, 0, 0, 0.6); padding: 10px 14px 12px;
+      background: rgba(0, 0, 0, 0.6); padding: 8px 12px;
       border-radius: 14px; backdrop-filter: blur(4px);
       border: 1px solid rgba(255, 255, 255, 0.1);
-      display: flex; flex-direction: row; align-items: stretch; gap: 10px;
+      display: flex; flex-direction: column; gap: 6px;
     `;
 
-    // Left side: tool mode buttons (vertical stack)
+    // Top row: tool mode buttons (horizontal)
     this._createToolSelector();
 
-    // Single scrollable palette bar — buildings + decorations merged — "Buttons" Boris
+    // Bottom row: scrollable palette bar — buildings + decorations merged
     this.buttonBar = document.createElement('div');
     this.buttonBar.style.cssText = `
-      display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden;
+      display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden;
       padding: 4px 2px; scroll-behavior: smooth;
       -webkit-overflow-scrolling: touch;
       scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.2) transparent;
     `;
 
-    // Create building buttons
-    ALL_BUILDING_TYPES.forEach((type) => {
-      const config = BUILDING_CONFIGS[type];
-      const color = config.colors[0];
-      const emoji = BUILDING_EMOJIS[type] || '';
-      const cost = config.cost;
+    // Create building buttons grouped by zone
+    this._zoneSeparators = [];
+    for (const group of ZONE_GROUPS) {
+      // Zone separator pip
+      const sep = document.createElement('div');
+      sep.style.cssText = `
+        width: 3px; height: 40px; flex-shrink: 0;
+        background: ${group.color}44; border-radius: 2px;
+        margin: 6px 1px;
+      `;
+      sep.title = group.label;
+      this._zoneSeparators.push({ el: sep, types: group.types });
+      this.buttonBar.appendChild(sep);
 
-      const btn = this._createCompactButton(type, emoji, cost, color, true);
+      for (const type of group.types) {
+        const config = BUILDING_CONFIGS[type];
+        const color = config.colors[0];
+        const emoji = BUILDING_EMOJIS[type] || '';
+        const cost = config.cost;
 
-      btn.addEventListener('click', () => {
-        if (btn.dataset.locked === 'true') return;
-        this.game.selectedBuildingType = type;
-        this.game.selectedDecorationType = null;
-        this.game.placementMode = 'building';
-        if (this.game.tutorial) this.game.tutorial.notifyAction('selectBuilding');
-        this._refreshButtonStates();
-      });
+        const btn = this._createCompactButton(type, emoji, cost, color, true);
 
-      this.buttons[type] = btn;
-      this.buttonBar.appendChild(btn);
-    });
+        btn.addEventListener('click', () => {
+          if (btn.dataset.locked === 'true') return;
+          this.game.selectedBuildingType = type;
+          this.game.selectedDecorationType = null;
+          this.game.placementMode = 'building';
+          if (this.game.tutorial) this.game.tutorial.notifyAction('selectBuilding');
+          this._refreshButtonStates();
+        });
+
+        this.buttons[type] = btn;
+        this.buttonBar.appendChild(btn);
+      }
+    }
 
     // Create decoration buttons (merged into same bar)
     this.decoButtons = {};
@@ -272,6 +340,7 @@ export class UIManager {
       const btn = this._createCompactButton(type, emoji, config.cost, color, false);
 
       btn.addEventListener('click', () => {
+        if (btn.dataset.locked === 'true') return;
         this.game.selectedDecorationType = type;
         this.game.selectedBuildingType = null;
         this.game.placementMode = 'decoration';
@@ -302,11 +371,11 @@ export class UIManager {
     this._hintTimer = 0;
     this._hintIndex = 0;
 
-    // Photo mode button — Mia
-    this._createPhotoButton();
+    // Shortcut buttons row (Stats, Photo) inside status bar — Mia
+    this._createShortcutButtons();
 
-    // City Stats button — "Ship It" Sam
-    this._createStatsButton();
+    // Compass indicator for camera rotation — Mia
+    this._createCompass();
 
     // Inspect popup element
     this._createInspectPopup();
@@ -384,18 +453,32 @@ export class UIManager {
       }
     });
 
-    // Decoration button states — always visible (decorations are never locked)
+    // Hide zone separators when all types in a group are locked
+    if (this._zoneSeparators) {
+      for (const sep of this._zoneSeparators) {
+        const anyVisible = sep.types.some(t => unlocked.includes(t));
+        sep.el.style.display = anyVisible ? 'block' : 'none';
+      }
+    }
+
+    // Decoration button states — gated by population thresholds
+    const pop = this.game.simulation ? this.game.simulation.totalPopulation : 0;
     ALL_DECORATION_TYPES.forEach((type) => {
       const btn = this.decoButtons[type];
       const config = DECORATION_CONFIGS[type];
       const color = config.colors[0];
+      const popNeeded = config.populationUnlock || 0;
+      const locked = pop < popNeeded;
       const isSelected = this.game.selectedDecorationType === type;
+      btn.dataset.locked = locked ? 'true' : 'false';
       btn.style.display = 'flex';
-      btn.style.background = isSelected ? `${color}44` : `${color}22`;
-      btn.style.borderColor = isSelected ? '#fff' : color;
-      btn.style.borderWidth = isSelected ? '3px' : '2px';
-      btn.style.transform = isSelected ? 'scale(1.08)' : 'scale(1)';
-      btn.style.boxShadow = isSelected ? `0 0 10px ${color}88` : 'none';
+      btn.style.opacity = locked ? '0.35' : '1';
+      btn.style.background = locked ? '#33333344' : (isSelected ? `${color}44` : `${color}22`);
+      btn.style.borderColor = locked ? '#555' : (isSelected ? '#fff' : color);
+      btn.style.borderWidth = isSelected && !locked ? '3px' : '2px';
+      btn.style.transform = isSelected && !locked ? 'scale(1.08)' : 'scale(1)';
+      btn.style.boxShadow = isSelected && !locked ? `0 0 10px ${color}88` : 'none';
+      btn._costSpan.textContent = locked ? `Pop ${popNeeded}` : `$${config.cost}`;
     });
 
     this._refreshPaletteVisibility();
@@ -432,8 +515,14 @@ export class UIManager {
       this._tierIcon.textContent = `\u{1F3C6} T${this.game.currentTier}`;
     }
 
+    // RCI demand bars
+    this._updateRCIBars();
+
     // Context-sensitive hints — "Ship It" Sam
     this._updateHints(dt);
+
+    // Compass rotation sync — Mia
+    this._updateCompass();
 
     // Refresh lock states each frame (cheap check)
     this._refreshButtonStates();
@@ -455,6 +544,48 @@ export class UIManager {
     this._hintDisplay.style.opacity = '1';
   }
 
+  _updateRCIBars() {
+    const sim = this.game.simulation;
+    if (!sim) return;
+
+    const totalPop = sim.totalPopulation;
+    const totalJobs = sim.totalJobs;
+    const totalShopping = sim.totalShopping;
+    const totalGoods = sim.totalGoods;
+
+    // Update labels
+    this._rciLabels.pop.textContent = `Pop: ${totalPop}`;
+    this._rciLabels.jobs.textContent = `Jobs: ${totalJobs}`;
+    this._rciLabels.shops.textContent = `Shops: ${totalShopping}`;
+
+    // Bar fill: pop vs demand, workers vs jobs, goods vs shopping
+    const popDemand = totalJobs + totalShopping;
+    const popPct = popDemand > 0 ? Math.min(100, (totalPop / popDemand) * 100) : (totalPop > 0 ? 100 : 0);
+    const jobPct = totalJobs > 0 ? Math.min(100, (totalPop / totalJobs) * 100) : 0;
+    const shopPct = totalShopping > 0 ? Math.min(100, (totalGoods / totalShopping) * 100) : 0;
+
+    this._rciBars.pop.style.width = `${popPct}%`;
+    this._rciBars.jobs.style.width = `${jobPct}%`;
+    this._rciBars.shops.style.width = `${shopPct}%`;
+
+    // Pulse bars when demand exceeds supply
+    const pulse = Math.sin(Date.now() * 0.006) > 0 ? '1' : '0.5';
+    this._rciBars.pop.style.opacity = (popDemand > 0 && totalPop < popDemand) ? pulse : '1';
+    this._rciBars.jobs.style.opacity = (totalJobs > 0 && totalPop < totalJobs) ? pulse : '1';
+    this._rciBars.shops.style.opacity = (totalShopping > 0 && totalGoods < totalShopping) ? pulse : '1';
+  }
+
+  // Check if a given RCI resource is undersupplied
+  _getRCINeed(key) {
+    const sim = this.game.simulation;
+    if (!sim) return false;
+    const { totalPopulation, totalJobs, totalShopping } = sim;
+    if (key === 'pop') return totalPopulation < totalJobs + totalShopping;
+    if (key === 'jobs') return totalJobs < totalPopulation * 0.5;
+    if (key === 'shops') return totalShopping < totalPopulation * 0.3;
+    return false;
+  }
+
   _getContextHints() {
     const grid = this.game.grid;
     const hints = [];
@@ -465,7 +596,7 @@ export class UIManager {
     }
 
     if (grid.buildings.length < 3) {
-      hints.push('Tap a building to upgrade!');
+      hints.push('Buildings grow on their own!');
     }
 
     // Check for type variety
@@ -507,67 +638,172 @@ export class UIManager {
     }
   }
 
-  // ─── City Stats button — "Ship It" Sam ──────────────────────
+  // ─── Shortcut buttons (Stats, Photo) inside status bar — Mia ──
 
-  _createStatsButton() {
-    const btn = document.createElement('button');
-    btn.title = 'City Stats (S)';
-    btn.textContent = '\u{1F4CA} Stats';
-    btn.style.cssText = `
-      position: absolute; bottom: 140px; right: 20px;
-      padding: 8px 16px; font-family: monospace;
-      font-size: 14px; font-weight: bold;
-      color: #eee; background: rgba(0, 0, 0, 0.5);
-      border: 2px solid #88aacc; border-radius: 8px;
-      cursor: pointer; backdrop-filter: blur(4px);
-      transition: all 0.15s;
-    `;
-    btn.addEventListener('mouseenter', () => {
-      btn.style.background = 'rgba(255,255,255,0.15)';
-      btn.style.borderColor = '#ffdd44';
-    });
-    btn.addEventListener('mouseleave', () => {
-      btn.style.background = 'rgba(0,0,0,0.5)';
-      btn.style.borderColor = '#88aacc';
-    });
-    btn.addEventListener('click', () => {
-      if (this.game.statsDashboard) {
-        this.game.statsDashboard.toggle();
-      }
-    });
-    this.overlay.appendChild(btn);
-  }
-
-  // ─── Photo mode — Mia ────────────────────────────────────────
-
-  _createPhotoButton() {
+  _createShortcutButtons() {
     this._flashAlpha = 0;
     this._photoMode = false;
 
+    const row = document.createElement('div');
+    row.style.cssText = `
+      display: flex; gap: 6px; margin-top: 6px;
+    `;
+
+    const makeBtn = (emoji, title, onClick) => {
+      const btn = document.createElement('button');
+      btn.title = title;
+      btn.textContent = emoji;
+      btn.style.cssText = `
+        width: 36px; height: 36px;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 18px; font-family: monospace;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        border-radius: 8px; cursor: pointer;
+        transition: all 0.15s; color: #ccc;
+      `;
+      btn.addEventListener('mouseenter', () => {
+        btn.style.background = 'rgba(255, 255, 255, 0.15)';
+        btn.style.borderColor = '#ffdd44';
+      });
+      btn.addEventListener('mouseleave', () => {
+        btn.style.background = 'rgba(255, 255, 255, 0.06)';
+        btn.style.borderColor = 'rgba(255, 255, 255, 0.15)';
+      });
+      btn.addEventListener('click', onClick);
+      return btn;
+    };
+
+    row.appendChild(makeBtn('\u{1F4CA}', 'City Stats (S)', () => {
+      if (this.game.statsDashboard) this.game.statsDashboard.toggle();
+    }));
+
+    row.appendChild(makeBtn('\u{1F4F7}', 'Take a photo of your city!', () => {
+      this._takePhoto();
+    }));
+
+    row.appendChild(makeBtn('\u{1F3C6}', 'Achievements (A)', () => {
+      if (this.game.achievementGallery) this.game.achievementGallery.toggle();
+    }));
+
+    this.statusBar.appendChild(row);
+  }
+
+  // ─── Compass indicator for camera rotation — Mia ─────────────
+
+  _createCompass() {
+    const SIZE = 48;
+    const HALF = SIZE / 2;
+
+    // Wrapper: [rotate-left] [compass] [rotate-right]
+    this._compassWrap = document.createElement('div');
+    this._compassWrap.style.cssText = `
+      position: absolute; top: 70px; right: 12px;
+      display: flex; align-items: center; gap: 4px;
+    `;
+
+    // Rotate left button
+    const rotLeft = this._makeRotateBtn('\u21BA', 'Rotate left (Q)', () => {
+      const cam = this.game.camera;
+      if (cam && cam.rotateLeft) { cam.rotateLeft(); this.game.audio.play('viewRotate'); }
+    });
+    this._compassWrap.appendChild(rotLeft);
+
+    this._compass = document.createElement('div');
+    this._compass.style.cssText = `
+      width: ${SIZE}px; height: ${SIZE}px;
+      pointer-events: none;
+    `;
+
+    // Rotatable inner ring
+    this._compassRing = document.createElement('div');
+    this._compassRing.style.cssText = `
+      width: 100%; height: 100%;
+      position: relative;
+      transition: transform 0.3s ease-out;
+    `;
+
+    // Cardinal labels
+    const CARDINALS = [
+      { label: 'N', angle: 0,   color: '#ff6644' },
+      { label: 'E', angle: 90,  color: '#aaa' },
+      { label: 'S', angle: 180, color: '#aaa' },
+      { label: 'W', angle: 270, color: '#aaa' },
+    ];
+
+    for (const c of CARDINALS) {
+      const lbl = document.createElement('div');
+      const rad = (c.angle - 90) * Math.PI / 180;
+      const r = HALF - 6;
+      const lx = HALF + Math.cos(rad) * r;
+      const ly = HALF + Math.sin(rad) * r;
+      lbl.textContent = c.label;
+      lbl.style.cssText = `
+        position: absolute;
+        left: ${Math.floor(lx)}px; top: ${Math.floor(ly)}px;
+        transform: translate(-50%, -50%);
+        font-family: monospace; font-size: 11px; font-weight: bold;
+        color: ${c.color}; text-shadow: 0 1px 3px rgba(0,0,0,0.8);
+      `;
+      this._compassRing.appendChild(lbl);
+    }
+
+    // Center dot
+    const dot = document.createElement('div');
+    dot.style.cssText = `
+      position: absolute;
+      left: ${HALF - 3}px; top: ${HALF - 3}px;
+      width: 6px; height: 6px;
+      background: rgba(255, 255, 255, 0.3);
+      border-radius: 50%;
+    `;
+    this._compassRing.appendChild(dot);
+
+    this._compass.appendChild(this._compassRing);
+    this._compassWrap.appendChild(this._compass);
+
+    // Rotate right button
+    const rotRight = this._makeRotateBtn('\u21BB', 'Rotate right (E)', () => {
+      const cam = this.game.camera;
+      if (cam && cam.rotateRight) { cam.rotateRight(); this.game.audio.play('viewRotate'); }
+    });
+    this._compassWrap.appendChild(rotRight);
+
+    this.overlay.appendChild(this._compassWrap);
+  }
+
+  _makeRotateBtn(symbol, title, onClick) {
     const btn = document.createElement('button');
-    btn.title = 'Take a photo of your city!';
-    btn.textContent = '\u{1F4F7} Photo';
+    btn.textContent = symbol;
+    btn.title = title;
     btn.style.cssText = `
-      position: absolute; bottom: 100px; right: 20px;
-      padding: 8px 16px; font-family: monospace;
-      font-size: 14px; font-weight: bold;
-      color: #eee; background: rgba(0, 0, 0, 0.5);
-      border: 2px solid #88aacc; border-radius: 8px;
-      cursor: pointer; backdrop-filter: blur(4px);
-      transition: all 0.15s;
+      width: 32px; height: 32px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; font-family: monospace;
+      background: rgba(0, 0, 0, 0.4);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 50%; cursor: pointer;
+      transition: all 0.15s; color: #ccc;
+      backdrop-filter: blur(4px);
     `;
     btn.addEventListener('mouseenter', () => {
-      btn.style.background = 'rgba(255,255,255,0.15)';
+      btn.style.background = 'rgba(255, 255, 255, 0.15)';
       btn.style.borderColor = '#ffdd44';
+      btn.style.color = '#fff';
     });
     btn.addEventListener('mouseleave', () => {
-      btn.style.background = 'rgba(0,0,0,0.5)';
-      btn.style.borderColor = '#88aacc';
+      btn.style.background = 'rgba(0, 0, 0, 0.4)';
+      btn.style.borderColor = 'rgba(255, 255, 255, 0.15)';
+      btn.style.color = '#ccc';
     });
-    btn.addEventListener('click', () => this._takePhoto());
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
 
-    this._photoBtn = btn;
-    this.overlay.appendChild(btn);
+  _updateCompass() {
+    if (!this._compassRing) return;
+    const rotation = this.game.camera ? (this.game.camera.rotation || 0) : 0;
+    this._compassRing.style.transform = `rotate(${-rotation}deg)`;
   }
 
   _takePhoto() {
@@ -630,15 +866,15 @@ export class UIManager {
       { id: 'inspect',  label: 'Inspect', icon: '\u{1F50D}',         key: '3', color: '#55aaff' },
     ];
 
-    // Left section with tool column + vertical divider
+    // Top row: horizontal tool buttons
     this._toolSection = document.createElement('div');
     this._toolSection.style.cssText = `
-      display: flex; flex-direction: row; align-items: stretch; gap: 10px;
+      display: flex; flex-direction: row; align-items: center; gap: 6px;
     `;
 
     this._toolCol = document.createElement('div');
     this._toolCol.style.cssText = `
-      display: flex; flex-direction: column; gap: 6px; justify-content: center;
+      display: flex; flex-direction: row; gap: 6px; align-items: center;
     `;
 
     this._toolButtons = {};
@@ -651,22 +887,22 @@ export class UIManager {
       btn.dataset.tool = tool.id;
       btn.title = `${tool.label} (${tool.key})`;
       btn.style.cssText = `
-        width: 70px; height: 70px;
+        width: 52px; height: 52px;
         display: flex; flex-direction: column; align-items: center; justify-content: center;
-        gap: 2px; font-family: monospace;
+        gap: 1px; font-family: monospace;
         background: ${tool.color}22; color: ${tool.color};
-        border: 2px solid ${tool.color}; border-radius: 12px;
+        border: 2px solid ${tool.color}; border-radius: 10px;
         cursor: pointer; transition: all 0.15s;
       `;
 
       const iconSpan = document.createElement('span');
-      iconSpan.style.cssText = 'font-size: 28px; line-height: 1;';
+      iconSpan.style.cssText = 'font-size: 22px; line-height: 1;';
       iconSpan.textContent = tool.icon;
       btn.appendChild(iconSpan);
 
       const labelSpan = document.createElement('span');
       labelSpan.textContent = tool.label;
-      labelSpan.style.cssText = 'font-size: 11px; font-weight: bold; line-height: 1;';
+      labelSpan.style.cssText = 'font-size: 10px; font-weight: bold; line-height: 1;';
       btn.appendChild(labelSpan);
 
       btn.addEventListener('click', () => {
@@ -694,15 +930,6 @@ export class UIManager {
     }
 
     this._toolSection.appendChild(this._toolCol);
-
-    // Vertical divider between tools and palette
-    const divider = document.createElement('div');
-    divider.style.cssText = `
-      width: 1px; background: rgba(255, 255, 255, 0.15);
-      align-self: stretch;
-    `;
-    this._toolSection.appendChild(divider);
-
     this.bottomPanel.appendChild(this._toolSection);
   }
 
@@ -785,12 +1012,14 @@ export class UIManager {
       </div>`;
     }
 
-    // Population info
+    // RCI capacity info
     let popInfo = '';
-    if (config.populationSupply > 0) {
-      popInfo = `<div style="color:#88ddff">Pop: +${config.populationSupply * building.level} supply</div>`;
-    } else if (config.populationDemand > 0) {
-      popInfo = `<div style="color:#ff8888">Pop: -${config.populationDemand * building.level} demand</div>`;
+    if (config.populationCapacity > 0) {
+      popInfo = `<div style="color:#88ddff">Residents: ${config.populationCapacity * building.level}</div>`;
+    } else if (config.shoppingCapacity > 0) {
+      popInfo = `<div style="color:#ff6b6b">Shopping: ${config.shoppingCapacity * building.level} | Goods: -${config.goodsDemand * building.level}</div>`;
+    } else if (config.jobCapacity > 0) {
+      popInfo = `<div style="color:#88cc88">Jobs: ${config.jobCapacity * building.level} | Goods: +${config.goodsOutput * building.level}</div>`;
     }
 
     const refund = Math.floor(building.totalInvested * 0.5);
@@ -801,15 +1030,44 @@ export class UIManager {
       ? `<div style="color:#ff8844">Upkeep: -$${buildingUpkeep}/tick</div>`
       : '';
 
+    // Satisfaction score and factors from simulation
+    let satisfactionInfo = '';
+    const sat = building.satisfaction !== undefined ? building.satisfaction : -1;
+    if (sat >= 0 && (config.zone === 'residential' || config.zone === 'commercial' || config.zone === 'industrial')) {
+      const pct = Math.floor(sat * 100);
+      const barColor = sat >= 0.7 ? '#50c850' : sat >= 0.4 ? '#ffa03c' : '#ff5544';
+      satisfactionInfo += `<div style="margin-top:4px">
+        <span style="font-size:11px;color:#aaa">Satisfaction:</span>
+        <div style="display:inline-block;width:60px;height:6px;background:rgba(255,255,255,0.1);border-radius:3px;vertical-align:middle;margin-left:4px;overflow:hidden">
+          <div style="width:${pct}%;height:100%;background:${barColor};border-radius:3px"></div>
+        </div>
+        <span style="font-size:11px;color:${barColor};margin-left:4px">${pct}%</span>
+      </div>`;
+    }
+    if (config.zone === 'residential') {
+      if (this._getRCINeed('jobs')) satisfactionInfo += '<div style="color:#ffa03c;font-size:11px">Needs more jobs nearby</div>';
+      if (this._getRCINeed('shops')) satisfactionInfo += '<div style="color:#508cff;font-size:11px">Needs more shops nearby</div>';
+    } else if (config.zone === 'commercial') {
+      if (this._getRCINeed('pop')) satisfactionInfo += '<div style="color:#50c850;font-size:11px">Needs more residents</div>';
+    } else if (config.zone === 'industrial') {
+      if (this._getRCINeed('pop')) satisfactionInfo += '<div style="color:#50c850;font-size:11px">Needs more workers</div>';
+    }
+
+    // Income line — residential doesn't earn directly
+    const incomeLine = config.zone === 'residential'
+      ? ''
+      : `<div style="color:#ffdd44">Income: $${income}/tick</div>`;
+
     this._inspectContent.innerHTML = `
       <div style="font-size:16px; font-weight:bold; margin-bottom:4px">
         ${BUILDING_EMOJIS[building.type] || ''} ${config.name}
       </div>
       <div>Level ${building.level} / ${building.maxLevel}</div>
-      <div style="color:#ffdd44">Income: $${income}/tick</div>
+      ${incomeLine}
       ${upkeepLine}
       <div>Zone: <span style="color:${zoneColor}">${zoneLabel}</span></div>
       ${popInfo}
+      ${satisfactionInfo}
       ${utilInfo}
       <div style="color:#aaa; margin-top:4px; font-size:11px">Invested: $${building.totalInvested} | Refund: $${refund}</div>
     `;
@@ -864,9 +1122,6 @@ export class UIManager {
     const emoji = BUILDING_EMOJIS[building.type] || '';
     const stars = '\u{2B50}'.repeat(Math.min(building.level, 10));
     const income = building.getIncome();
-    const canUpgrade = building.level < building.maxLevel;
-    const upgradeCost = canUpgrade ? this.game.getUpgradeCost(building) : 0;
-    const canAfford = this.game.coins >= upgradeCost;
     let utilIcons = '';
     if (this.game.utilities) {
       const cov = this.game.utilities.getCoverage(gridX, gridY);
@@ -875,21 +1130,18 @@ export class UIManager {
     }
     const zoneDef = config.zone ? ZONE_COLORS[config.zone] : null;
     const zoneDot = zoneDef ? `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:rgb(${zoneDef.r},${zoneDef.g},${zoneDef.b});vertical-align:middle;margin-left:4px"></span>` : '';
-    let upgradeBtn = '';
-    if (canUpgrade) {
-      const btnColor = canAfford ? '#44cc44' : '#666';
-      const btnBorder = canAfford ? '#66ee66' : '#444';
-      upgradeBtn = `<button id="bubble-upgrade-btn" style="margin-top:8px;padding:8px 18px;font-size:18px;font-family:monospace;font-weight:bold;background:${btnColor}33;color:${btnColor};border:2px solid ${btnBorder};border-radius:8px;cursor:${canAfford ? 'pointer' : 'not-allowed'};transition:all 0.15s;display:block;width:100%">\u{2B06}\u{FE0F} $${upgradeCost}</button>`;
-    } else {
-      upgradeBtn = '<div style="color:#ffdd44;margin-top:6px">MAX</div>';
+    // Satisfaction mini-bar from simulation
+    let satLine = '';
+    const sat = building.satisfaction;
+    if (sat !== undefined && sat >= 0) {
+      const pct = Math.floor(sat * 100);
+      const barCol = sat >= 0.7 ? '#50c850' : sat >= 0.4 ? '#ffa03c' : '#ff5544';
+      satLine = `<div style="margin-top:4px;font-size:11px;color:#aaa">Happy: <span style="color:${barCol}">${pct}%</span></div>`;
     }
-    this._bubbleContent.innerHTML = `<div style="font-size:28px;line-height:1.2">${emoji}</div><div style="font-size:12px;margin:2px 0">${stars}${zoneDot}</div><div style="color:#ffdd44;font-size:13px">\u{1F4B0} ${income}/tick${utilIcons}</div>${upgradeBtn}`;
-    const btn = this._bubbleContent.querySelector('#bubble-upgrade-btn');
-    if (btn && canAfford && canUpgrade) {
-      btn.addEventListener('click', (ev) => { ev.stopPropagation(); this.game.upgradeBuilding(gridX, gridY); this.showBuildingBubble(gridX, gridY); });
-      btn.addEventListener('mouseenter', () => { btn.style.background = '#44cc4455'; });
-      btn.addEventListener('mouseleave', () => { btn.style.background = '#44cc4433'; });
-    }
+    const levelInfo = building.level >= building.maxLevel
+      ? '<div style="color:#ffdd44;margin-top:2px;font-size:11px">MAX LEVEL</div>'
+      : `<div style="color:#aaa;margin-top:2px;font-size:11px">Lv ${building.level}/${building.maxLevel}</div>`;
+    this._bubbleContent.innerHTML = `<div style="font-size:28px;line-height:1.2">${emoji}</div><div style="font-size:12px;margin:2px 0">${stars}${zoneDot}</div><div style="color:#ffdd44;font-size:13px">\u{1F4B0} ${income}/tick${utilIcons}</div>${satLine}${levelInfo}`;
     this._bubble.style.display = 'block';
     this._bubble.style.opacity = '1';
     this._bubble.style.transform = 'scale(1)';

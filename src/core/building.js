@@ -15,8 +15,7 @@ export const BUILDING_CONFIGS = {
     upkeep: 0,           // starter buildings: no upkeep to teach the loop
     colors: ['#4a9eff', '#3a8eef', '#2a7edf'],
     zone: 'residential',
-    populationSupply: 4,
-    populationDemand: 0,
+    populationCapacity: 4, // residents per level
   },
   shop: {
     name: 'Shop',
@@ -27,8 +26,8 @@ export const BUILDING_CONFIGS = {
     upkeep: 0,           // starter buildings: no upkeep
     colors: ['#ff6b6b', '#ee5a5a', '#dd4a4a'],
     zone: 'commercial',
-    populationSupply: 0,
-    populationDemand: 3,
+    shoppingCapacity: 3,  // shoppers served per level
+    goodsDemand: 2,       // goods consumed per level
   },
   office: {
     name: 'Office',
@@ -39,8 +38,8 @@ export const BUILDING_CONFIGS = {
     upkeep: 1,           // tier 2+: small maintenance cost
     colors: ['#88cc88', '#78bc78', '#68ac68'],
     zone: 'industrial',
-    populationSupply: 0,
-    populationDemand: 5,
+    jobCapacity: 5,       // jobs provided per level
+    goodsOutput: 3,       // goods produced per level
   },
   apartment: {
     name: 'Apartment',
@@ -51,8 +50,7 @@ export const BUILDING_CONFIGS = {
     upkeep: 1,
     colors: ['#ffcc44', '#eebb33', '#ddaa22'],
     zone: 'residential',
-    populationSupply: 8,
-    populationDemand: 0,
+    populationCapacity: 8, // residents per level
   },
   hotel: {
     name: 'Hotel',
@@ -63,8 +61,8 @@ export const BUILDING_CONFIGS = {
     upkeep: 2,
     colors: ['#bb77ff', '#aa66ee', '#9955dd'],
     zone: 'commercial',
-    populationSupply: 0,
-    populationDemand: 6,
+    shoppingCapacity: 6,  // shoppers served per level
+    goodsDemand: 4,       // goods consumed per level
   },
   tower: {
     name: 'Tower',
@@ -75,8 +73,8 @@ export const BUILDING_CONFIGS = {
     upkeep: 2,
     colors: ['#ff8844', '#ee7733', '#dd6622'],
     zone: 'industrial',
-    populationSupply: 0,
-    populationDemand: 8,
+    jobCapacity: 8,       // jobs provided per level
+    goodsOutput: 5,       // goods produced per level
   },
   skyscraper: {
     name: 'Skyscraper',
@@ -87,8 +85,8 @@ export const BUILDING_CONFIGS = {
     upkeep: 3,
     colors: ['#88ddff', '#77ccee', '#66bbdd'],
     zone: 'industrial',
-    populationSupply: 0,
-    populationDemand: 12,
+    jobCapacity: 12,      // jobs provided per level
+    goodsOutput: 8,       // goods produced per level
   },
   megatower: {
     name: 'Megatower',
@@ -99,8 +97,8 @@ export const BUILDING_CONFIGS = {
     upkeep: 5,
     colors: ['#ffdd44', '#eedd88', '#ffeeaa'],
     zone: 'industrial',
-    populationSupply: 0,
-    populationDemand: 20,
+    jobCapacity: 20,      // jobs provided per level
+    goodsOutput: 12,      // goods produced per level
   },
   powerPlant: {
     name: 'Power Plant',
@@ -114,8 +112,6 @@ export const BUILDING_CONFIGS = {
     utilityType: 'power',
     utilityRadius: 4,
     utilityBonus: 2,
-    populationSupply: 0,
-    populationDemand: 0,
   },
   waterTower: {
     name: 'Water Tower',
@@ -129,8 +125,6 @@ export const BUILDING_CONFIGS = {
     utilityType: 'water',
     utilityRadius: 4,
     utilityBonus: 2,
-    populationSupply: 0,
-    populationDemand: 0,
   },
   // ── Landmark buildings — "Ship It" Sam ──
   lighthouse: {
@@ -143,8 +137,6 @@ export const BUILDING_CONFIGS = {
     colors: ['#ffffff', '#dddddd', '#cccccc'],
     zone: 'landmark',
     happinessBonus: 3,
-    populationSupply: 0,
-    populationDemand: 0,
   },
   ferrisWheel: {
     name: 'Ferris Wheel',
@@ -156,8 +148,6 @@ export const BUILDING_CONFIGS = {
     colors: ['#ff4488', '#dd3377', '#cc2266'],
     zone: 'landmark',
     happinessBonus: 5,
-    populationSupply: 0,
-    populationDemand: 0,
   },
   castle: {
     name: 'Castle',
@@ -169,8 +159,6 @@ export const BUILDING_CONFIGS = {
     colors: ['#aaaaaa', '#888888', '#777777'],
     zone: 'landmark',
     happinessBonus: 8,
-    populationSupply: 0,
-    populationDemand: 0,
   },
   rocketLaunchpad: {
     name: 'Rocket Launchpad',
@@ -182,9 +170,19 @@ export const BUILDING_CONFIGS = {
     colors: ['#888888', '#666666', '#555555'],
     zone: 'landmark',
     happinessBonus: 10,
-    populationSupply: 0,
-    populationDemand: 0,
   },
+};
+
+// Building synergy pairs — adjacent complementary buildings boost income — "Ship It" Sam
+// Key = building type, value = array of { neighbor types, bonus multiplier }
+export const BUILDING_SYNERGIES = {
+  shop:       [{ neighbors: ['house', 'apartment'], bonus: 0.20 }],
+  office:     [{ neighbors: ['hotel'], bonus: 0.15 }],
+  hotel:      [{ neighbors: ['office', 'shop'], bonus: 0.15 }],
+  apartment:  [{ neighbors: ['shop'], bonus: 0.10 }],
+  tower:      [{ neighbors: ['office', 'hotel'], bonus: 0.10 }],
+  skyscraper: [{ neighbors: ['office', 'hotel', 'tower'], bonus: 0.10 }],
+  megatower:  [{ neighbors: ['skyscraper', 'tower'], bonus: 0.10 }],
 };
 
 export class Building {

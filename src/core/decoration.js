@@ -6,6 +6,7 @@ export const DECORATION_CONFIGS = {
     cost: 5,
     colors: ['#33aa33', '#228822', '#44cc44'],
     description: 'Green space with tiny trees',
+    populationUnlock: 20,
   },
   fountain: {
     name: 'Fountain',
@@ -13,18 +14,21 @@ export const DECORATION_CONFIGS = {
     colors: ['#4488ff', '#3366dd', '#66aaff'],
     description: '+1 income to adjacent buildings',
     adjacencyBonus: 1,
+    populationUnlock: 50,
   },
   road: {
     name: 'Road',
     cost: 3,
     colors: ['#777777', '#666666', '#888888'],
     description: 'A paved path',
+    populationUnlock: 0,
   },
   pond: {
     name: 'Pond',
     cost: 10,
     colors: ['#2266bb', '#1155aa', '#3377cc'],
     description: 'Peaceful water feature',
+    populationUnlock: 35,
   },
 };
 

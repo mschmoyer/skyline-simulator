@@ -6,7 +6,7 @@ import { InputHandler } from './input.js';
 import { AudioManager } from '../audio/audioManager.js';
 import { UIManager } from '../ui/uiManager.js';
 import { DayNightCycle } from './dayNightCycle.js';
-import { BUILDING_CONFIGS } from './building.js';
+import { BUILDING_CONFIGS, BUILDING_SYNERGIES } from './building.js';
 import { DECORATION_CONFIGS } from './decoration.js';
 import { MilestoneManager } from './milestones.js';
 import { GiftBoxManager } from './giftBox.js';
@@ -22,12 +22,16 @@ import { AchievementSystem } from './achievements.js'; // — Mia — persistent
 import { StatsDashboard } from '../ui/statsDashboard.js'; // — "Ship It" Sam — city stats panel
 import { Tutorial } from '../ui/tutorial.js'; // — "Juice" Jenny — visual onboarding
 import { NotificationFeed } from '../ui/notificationFeed.js'; // — "Juice" Jenny — city news ticker
+import { AchievementGallery } from '../ui/achievementGallery.js'; // — Mia — achievement gallery overlay
+import { ChallengeSystem } from './challenges.js'; // — "Juice" Jenny — sequential mini-objectives
+import { PrestigeSystem } from './prestige.js'; // — "Juice" Jenny — reset for permanent bonuses
+import { Simulation } from './simulation.js'; // RCI demand simulation engine
 
 // Tier definitions: threshold is totalCoinsEarned needed
 // Tuned for a longer progression curve — reaching tier 4 should feel like a real achievement
 const TIERS = [
-  { tier: 1, threshold: 0,    types: ['house', 'shop'] },
-  { tier: 2, threshold: 250,  types: ['office', 'apartment', 'powerPlant', 'waterTower', 'lighthouse', 'ferrisWheel'] },
+  { tier: 1, threshold: 0,    types: ['house', 'shop', 'office'] },
+  { tier: 2, threshold: 250,  types: ['apartment', 'powerPlant', 'waterTower', 'lighthouse', 'ferrisWheel'] },
   { tier: 3, threshold: 1500, types: ['hotel', 'tower', 'castle', 'rocketLaunchpad'] },
   { tier: 4, threshold: 5000, types: ['skyscraper', 'megatower'] },
 ];
@@ -44,7 +48,10 @@ export class Game {
     // Game state
     this.coins = 50;
     this.totalCoinsEarned = 0; // cumulative, never decreases
+    this.totalCombos = 0; // synergy combo counter — "Ship It" Sam
     this.currentTier = 1;
+    this.gameSpeed = 1; // 1x, 2x, or 3x — "Ship It" Sam
+    this.undoStack = []; // last 5 undoable actions — "Ship It" Sam
 
     this.grid = new Grid(32, 32);
     this.selectedBuildingType = null;
@@ -79,7 +86,7 @@ export class Game {
     this.giftBox = new GiftBoxManager(this);  // "Buttons" Boris — gift drops for broke players
     this.weather = new WeatherSystem(this);   // "Buttons" Boris — weather effects overlay
     this.vehicles = new VehicleSystem(this);  // "Buttons" Boris — ambient sky vehicles
-    this.autoRoads = new AutoRoadSystem(this.grid); // "Ship It" Sam — auto-generated roads
+    this.autoRoads = new AutoRoadSystem(this.grid, this); // "Ship It" Sam — auto-generated roads + traffic
     this.grid.autoRoadSystem = this.autoRoads; // back-ref for income bonus
     this._setupStarterRoads();
     this.population = new PopulationSystem(this); // — "Juice" Jenny — tiny sparkly citizens!
@@ -94,6 +101,10 @@ export class Game {
     this.statsDashboard = new StatsDashboard(this); // — "Ship It" Sam — city stats panel
     this.tutorial = new Tutorial(this); // — "Juice" Jenny — visual onboarding
     this.notifications = new NotificationFeed(); // — "Juice" Jenny — city news ticker
+    this.challenges = new ChallengeSystem(this); // — "Juice" Jenny — sequential mini-objectives
+    this.prestige = new PrestigeSystem(this); // — "Juice" Jenny — reset for permanent bonuses
+    this.achievementGallery = new AchievementGallery(this); // — Mia — achievement gallery overlay
+    this.simulation = new Simulation(this); // RCI demand simulation engine
 
     // Escape key toggles pause — Sam
     window.addEventListener('keydown', (e) => {
@@ -105,6 +116,14 @@ export class Game {
       if (e.key === '1') this.setTool('build');
       if (e.key === '2') this.setTool('bulldoze');
       if (e.key === '3') this.setTool('inspect');
+      // View rotation: Q=left, E=right — "Juice" Jenny
+      if ((e.key === 'q' || e.key === 'Q') && this.camera) { this.camera.rotateLeft(); this.audio.play('viewRotate'); }
+      if ((e.key === 'e' || e.key === 'E') && this.camera) { this.camera.rotateRight(); this.audio.play('viewRotate'); }
+      // Game speed: [ = slower, ] = faster — "Ship It" Sam
+      if (e.key === '[') this.setGameSpeed(Math.max(1, this.gameSpeed - 1));
+      if (e.key === ']') this.setGameSpeed(Math.min(3, this.gameSpeed + 1));
+      // Undo: Z or Ctrl+Z — "Ship It" Sam
+      if (e.key === 'z' || e.key === 'Z') { e.preventDefault(); this.undo(); }
     });
 
     this.resize();
@@ -177,6 +196,108 @@ export class Game {
     this.autoRoads.recompute();
   }
 
+  // Advance construction for buildings being built — "Ship It" Sam
+  _updateConstruction(dt) {
+    const CONSTRUCTION_TIME = 3; // seconds to build
+    for (const b of this.grid.buildings) {
+      if (b.constructionProgress === undefined || b.constructionProgress >= 1) continue;
+      b.constructionProgress += dt / CONSTRUCTION_TIME;
+      if (b.constructionProgress >= 1) {
+        b.constructionProgress = 1;
+        this.audio.play('constructionComplete');
+      }
+    }
+  }
+
+  // Check for synergy combo and show pop-up effect — "Ship It" Sam
+  _checkSynergyCombo(gridX, gridY, type) {
+    const synergies = BUILDING_SYNERGIES[type];
+    if (!synergies) return;
+
+    const adj = this.grid.getAdjacentBuildings(gridX, gridY);
+    let bestBonus = 0;
+    for (const syn of synergies) {
+      for (const nb of adj) {
+        if (syn.neighbors.includes(nb.type) && syn.bonus > bestBonus) {
+          bestBonus = syn.bonus;
+        }
+      }
+    }
+    if (bestBonus <= 0) return;
+
+    this.totalCombos++;
+    const screen = this.renderer.gridToScreen(gridX, gridY);
+    const pct = `+${Math.round(bestBonus * 100)}% COMBO!`;
+
+    // Floating combo text
+    this.particles.spawn(screen.x, screen.y - 40, pct);
+
+    // Sparkles between synergy buildings
+    for (const nb of adj) {
+      const nScreen = this.renderer.gridToScreen(nb.gridX, nb.gridY);
+      const midX = (screen.x + nScreen.x) / 2;
+      const midY = (screen.y + nScreen.y) / 2;
+      this.particles.spawn(
+        midX + (Math.random() - 0.5) * 10,
+        midY - 20 + (Math.random() - 0.5) * 10,
+        '*'
+      );
+    }
+
+    // Play combo sound — "Beats" Benny
+    this.audio.play('combo');
+  }
+
+  // Set game speed (1, 2, or 3) — "Ship It" Sam
+  setGameSpeed(speed) {
+    this.gameSpeed = speed;
+    this.audio.play('speedChange');
+    if (this.ui && this.ui._speedDisplay) {
+      const labels = { 1: '\u25B6', 2: '\u25B6\u25B6', 3: '\u25B6\u25B6\u25B6' };
+      this.ui._speedDisplay.textContent = labels[speed] || '\u25B6';
+    }
+  }
+
+  // Push an undoable action onto the stack (max 5) — "Ship It" Sam
+  _pushUndo(action) {
+    this.undoStack.push(action);
+    if (this.undoStack.length > 5) this.undoStack.shift();
+  }
+
+  // Undo the last action — "Ship It" Sam
+  undo() {
+    if (this.undoStack.length === 0) return;
+    const action = this.undoStack.pop();
+    this.audio.play('undo');
+
+    if (action.type === 'place') {
+      // Remove the placed building and refund cost
+      this.grid.removeBuilding(action.gridX, action.gridY);
+      this.coins += action.cost;
+      this.autoRoads.recompute();
+      this.utilities.recompute();
+      this.audio.play('demolish');
+      this.particles.spawn(120, 60, `Undo +$${action.cost}`);
+    } else if (action.type === 'demolish') {
+      // Restore the demolished building
+      if (this.grid.canPlace(action.gridX, action.gridY)) {
+        const restored = this.grid.placeBuilding(action.gridX, action.gridY, action.buildingType);
+        restored.level = action.level;
+        restored.height = action.height;
+        restored.totalInvested = action.totalInvested;
+        restored.constructionProgress = 1;
+        // Deduct the refund that was given
+        this.coins -= action.refund;
+        this.autoRoads.recompute();
+        this.utilities.recompute();
+        this.audio.play('place');
+        this.particles.spawn(120, 60, 'Undo!');
+      }
+    }
+
+    if (this.notifications) this.notifications.push('Undo!');
+  }
+
   resize() {
     this.canvas.width = window.innerWidth;
     this.canvas.height = window.innerHeight;
@@ -197,7 +318,7 @@ export class Game {
 
     // Skip game updates when paused — "Ship It" Sam
     if (!this.pauseMenu.paused) {
-      this.update(dt);
+      this.update(dt * this.gameSpeed);
     }
     this.render();
 
@@ -208,8 +329,13 @@ export class Game {
     // Tick the sky clock — Sam
     this.dayNightCycle.update(dt);
 
-    const income = this.grid.update(dt);
-    if (income > 0) {
+    // Advance building construction — "Ship It" Sam
+    this._updateConstruction(dt);
+
+    const baseIncome = this.grid.update(dt);
+    if (baseIncome > 0) {
+      // Apply prestige income bonus — "Juice" Jenny
+      const income = Math.floor(baseIncome * (this.prestige ? this.prestige.getIncomeMultiplier() : 1));
       this.coins += income;
       this.totalCoinsEarned += income;
       // Spawn a floating coin particle near the top-left coin display
@@ -238,6 +364,15 @@ export class Game {
 
     // Update happiness system — SPARKLE city vibes! — "Juice" Jenny
     this.happiness.update(dt);
+
+    // RCI demand simulation — auto-upgrade buildings based on satisfaction
+    this.simulation.update(dt);
+
+    // Update challenges (flash timer) and check population-based challenges — "Juice" Jenny
+    if (this.challenges) {
+      this.challenges.update(dt);
+      this.challenges.check();
+    }
 
     // Notification feed: check happiness and income thresholds (throttled) — "Juice" Jenny
     if (this.notifications) {
@@ -383,13 +518,23 @@ export class Game {
       if (this.coins >= cost) {
         this.coins -= cost;
         this.milestones.trackSpending(cost); // Track for Big Spender milestone — Jenny
+        // Reroute roads around building if placed on a road tile — "Ship It" Sam
+        this.autoRoads.rerouteAround(gridX, gridY);
         this.grid.placeBuilding(gridX, gridY, type);
+        // Start construction — building earns no income until complete — "Ship It" Sam
+        const placed = this.grid.getBuilding(gridX, gridY);
+        if (placed) placed.constructionProgress = 0;
+        this.audio.play('constructionLoop'); // 3s loop matches build time — "Ship It" Sam
         this.autoRoads.recompute(); // — "Ship It" Sam
         this.utilities.recompute(); // — "Buttons" Boris
         this.audio.playAt('place', this._getScreenX(gridX, gridY), this.canvas.width);
         if (this.tutorial) this.tutorial.notifyAction('placeBuilding');
         const config = BUILDING_CONFIGS[type];
-        if (this.notifications && config) this.notifications.notifyPlacement(config.name);
+        if (this.notifications && config) this.notifications.notifyPlacement(config.name, gridX, gridY);
+        if (this.challenges) this.challenges.check();
+        // Synergy combo pop-up — "Ship It" Sam
+        this._checkSynergyCombo(gridX, gridY, type);
+        this._pushUndo({ type: 'place', gridX, gridY, buildingType: type, cost });
         return true;
       }
     }
@@ -407,6 +552,7 @@ export class Game {
         this.grid.placeDecoration(gridX, gridY, type);
         this.autoRoads.recompute(); // — "Ship It" Sam
         this.audio.playAt('place', this._getScreenX(gridX, gridY), this.canvas.width);
+        if (this.challenges) this.challenges.check();
         return true;
       }
     }
@@ -420,26 +566,52 @@ export class Game {
     this.camera.shake(2, 0.2);
   }
 
-  upgradeBuilding(gridX, gridY) {
-    const building = this.grid.getBuilding(gridX, gridY);
-    if (building && building.level < building.maxLevel) {
-      const cost = this.getUpgradeCost(building);
-      if (this.coins >= cost) {
-        this.coins -= cost;
-        this.milestones.trackSpending(cost); // Track for Big Spender milestone — Jenny
-        building.totalInvested += cost; // Track for demolish refund — "Buttons" Boris
-        building.level++;
-        building.height = building.baseHeight + building.level * 20;
-        building.triggerUpgradeFlash();
-        this.utilities.recompute(); // — "Buttons" Boris
-        this.audio.playAt('upgrade', this._getScreenX(gridX, gridY), this.canvas.width, { level: building.level });
-        if (this.tutorial) this.tutorial.notifyAction('upgradeBuilding');
-        const config = BUILDING_CONFIGS[building.type];
-        if (this.notifications && config) this.notifications.notifyUpgrade(config.name, building.level);
-        return true;
+  // Manual upgradeBuilding removed — buildings now auto-upgrade via RCI simulation.
+  // Stub kept so existing UI/input callers don't crash.
+  upgradeBuilding(_gridX, _gridY) {
+    return false;
+  }
+
+  // Reset map for prestige — clears buildings/decorations, keeps prestige level — "Juice" Jenny
+  resetForPrestige() {
+    this.audio.play('prestigeReset');
+
+    // Clear grid
+    this.grid.buildings.length = 0;
+    this.grid.decorations.length = 0;
+    for (let y = 0; y < this.grid.height; y++) {
+      for (let x = 0; x < this.grid.width; x++) {
+        this.grid.cells[y][x] = null;
       }
     }
-    return false;
+
+    // Reset economy
+    this.coins = 20;
+    this.totalCoinsEarned = 0;
+    this.currentTier = 1;
+
+    // Reset roads and rebuild starter pattern
+    this.autoRoads.recompute();
+    this._setupStarterRoads();
+
+    // Reset challenges so they can be done again
+    if (this.challenges) {
+      this.challenges.currentIndex = 0;
+      this.challenges.completed = false;
+      localStorage.setItem('skyline_challenge_idx', '0');
+      this.challenges._updateUI();
+    }
+
+    // Recompute systems
+    this.utilities.recompute();
+
+    // Re-center camera
+    if (this.camera) {
+      this.camera.centerOnGrid(
+        Math.floor(this.grid.width / 2),
+        Math.floor(this.grid.height / 2)
+      );
+    }
   }
 
   // Set active tool and notify UI — "Juice" Jenny
@@ -527,6 +699,16 @@ export class Game {
 
     const config = BUILDING_CONFIGS[building.type];
     if (this.notifications && config) this.notifications.notifyDemolish(config.name, refund);
+
+    // Push undo before removing — "Ship It" Sam
+    this._pushUndo({
+      type: 'demolish', gridX, gridY,
+      buildingType: building.type,
+      level: building.level,
+      height: building.height,
+      totalInvested: building.totalInvested,
+      refund,
+    });
 
     this.grid.removeBuilding(gridX, gridY);
     this.autoRoads.recompute();

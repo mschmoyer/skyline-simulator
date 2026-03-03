@@ -1,9 +1,11 @@
 // PauseMenu — in-game pause overlay with save/load, settings, exit — "Ship It" Sam
 
-const PAUSE_ITEMS = ['resume', 'saveGame', 'loadGame', 'controls', 'settings', 'exitTitle'];
+const PAUSE_ITEMS = ['resume', 'achievements', 'speed', 'saveGame', 'loadGame', 'controls', 'settings', 'exitTitle'];
 
 const PAUSE_LABELS = {
   resume: 'Resume',
+  achievements: '\u{1F3C6} Achievements',
+  speed: '\u{23E9} Speed: 1x',
   saveGame: 'Save Game',
   loadGame: 'Load Game',
   controls: 'Controls',
@@ -41,6 +43,9 @@ export class PauseMenu {
     this.paused = true;
     this.selectedIndex = 0;
     this._build();
+    // Sync speed label to current game speed — Mia
+    const speedBtn = this.menuButtons['speed'];
+    if (speedBtn) speedBtn.textContent = `\u{23E9} Speed: ${this.game.gameSpeed}x`;
     this._bindKeyboard();
     this._startGamepadPoll();
   }
@@ -144,6 +149,22 @@ export class PauseMenu {
       case 'resume':
         this.hide();
         break;
+      case 'achievements':
+        this.hide();
+        if (this.game.achievementGallery) {
+          this.game.achievementGallery.toggle();
+        }
+        break;
+      case 'speed': {
+        const speeds = [1, 2, 3];
+        const curIdx = speeds.indexOf(this.game.gameSpeed);
+        const nextSpeed = speeds[(curIdx + 1) % speeds.length];
+        this.game.setGameSpeed(nextSpeed);
+        // Update button label
+        const speedBtn = this.menuButtons['speed'];
+        if (speedBtn) speedBtn.textContent = `\u{23E9} Speed: ${nextSpeed}x`;
+        break;
+      }
       case 'saveGame':
         this._showSaveScreen();
         break;

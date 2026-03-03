@@ -5,7 +5,7 @@
  * DualSense button mapping (standard layout):
  *   0 = X (Cross)       - Place / Upgrade
  *   1 = Circle           - Cancel / Deselect
- *   2 = Square            (unused)
+ *   2 = Square            - Cycle game speed (1x/2x/3x)
  *   3 = Triangle          - Cycle building type forward
  *   4 = L1                - Cycle building type backward
  *   5 = R1                - Cycle building type forward
@@ -244,6 +244,16 @@ export class GamepadHandler {
       this._hapticCancel(gp);
     }
 
+    // ── Square (index 2): Cycle game speed — Mia ──
+    if (justPressed(2)) {
+      const speeds = [1, 2, 3];
+      const curIdx = speeds.indexOf(this.game.gameSpeed);
+      const nextSpeed = speeds[(curIdx + 1) % speeds.length];
+      this.game.setGameSpeed(nextSpeed);
+      this._showNotification(`\u{23E9} Speed ${nextSpeed}x`);
+      this._hapticCursorMove(gp);
+    }
+
     // ── Triangle (index 3): Cycle building type forward ──
     if (justPressed(3)) {
       this._cycleBuildingType(1);
@@ -267,6 +277,20 @@ export class GamepadHandler {
       if (this.game.pauseMenu) {
         this.game.pauseMenu.toggle();
       }
+    }
+
+    // ── L3 (index 10): Rotate view left — "Juice" Jenny ──
+    if (justPressed(10) && this.game.camera) {
+      this.game.camera.rotateLeft();
+      this.game.audio.play('viewRotate');
+      this._hapticCursorMove(gp);
+    }
+
+    // ── R3 (index 11): Rotate view right — "Juice" Jenny ──
+    if (justPressed(11) && this.game.camera) {
+      this.game.camera.rotateRight();
+      this.game.audio.play('viewRotate');
+      this._hapticCursorMove(gp);
     }
 
     // ── PS button (index 16): Toggle Zen mode ──
@@ -576,7 +600,7 @@ export class GamepadHandler {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#cccccc';
 
-    const hint = '\u2715 Place  \u25CB Cancel  \u25B3 Cycle  L1/R1 Switch  R-Stick Pan  L2/R2 Zoom  OPTIONS Music  PS Zen';
+    const hint = '\u2715 Place  \u25A1 Speed  \u25CB Cancel  \u25B3 Cycle  L1/R1 Switch  R-Stick Pan  L2/R2 Zoom  PS Zen';
     ctx.fillText(hint, canvas.width / 2, canvas.height - 55);
     ctx.restore();
   }

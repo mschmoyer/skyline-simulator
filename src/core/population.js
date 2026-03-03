@@ -37,11 +37,12 @@ export class PopulationSystem {
     for (const building of grid.buildings) {
       const config = BUILDING_CONFIGS[building.type];
       if (!config) continue;
-      if (config.populationSupply > 0) {
-        pop += config.populationSupply * building.level;
+      if (config.populationCapacity > 0) {
+        pop += config.populationCapacity * building.level;
       }
-      if (config.populationDemand > 0) {
-        demand += config.populationDemand * building.level;
+      if (config.shoppingCapacity > 0 || config.jobCapacity > 0) {
+        demand += (config.shoppingCapacity || 0) * building.level;
+        demand += (config.jobCapacity || 0) * building.level;
       }
     }
     this.totalPopulation = pop;

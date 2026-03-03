@@ -80,8 +80,8 @@ export class NotificationFeed {
     this.push(`New tier unlocked: Tier ${tier}!`, '#ffdd44');
   }
 
-  notifyPlacement(buildingName) {
-    this.push(`${buildingName} placed!`, '#88ff88');
+  notifyPlacement(buildingName, gridX, gridY) {
+    this.push(`\u{1F477} ${buildingName} under construction at (${gridX},${gridY})`, '#88ff88');
   }
 
   notifyDemolish(buildingName, refund) {

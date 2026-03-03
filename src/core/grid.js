@@ -1,4 +1,4 @@
-import { Building, BUILDING_CONFIGS } from './building.js';
+import { Building, BUILDING_CONFIGS, BUILDING_SYNERGIES } from './building.js';
 import { Decoration } from './decoration.js';
 
 export class Grid {
@@ -245,10 +245,27 @@ export class Grid {
     let totalUpkeep = 0;
 
     for (const building of this.buildings) {
-      grossIncome += building.getIncome();
-      // Maintenance cost: upkeep scales with building level
+      // Skip income for buildings still under construction
+      if (building.constructionProgress !== undefined && building.constructionProgress < 1) continue;
+
       const config = BUILDING_CONFIGS[building.type];
-      if (config && config.upkeep > 0) {
+      if (!config) continue;
+
+      // RCI income model: commercial earns from shopping, industrial from goods
+      if (config.zone === 'commercial' && config.shoppingCapacity) {
+        // satisfaction is set by simulation.js on each building (defaults to 1)
+        const satisfaction = building.satisfaction !== undefined ? building.satisfaction : 1;
+        grossIncome += config.shoppingCapacity * building.level * satisfaction;
+      } else if (config.zone === 'industrial' && config.goodsOutput) {
+        grossIncome += config.goodsOutput * building.level * 0.5;
+      } else if (config.zone !== 'residential') {
+        // Utilities, landmarks, etc. use legacy baseIncome
+        grossIncome += building.getIncome();
+      }
+      // Residential does NOT directly generate income
+
+      // Maintenance cost: upkeep scales with building level
+      if (config.upkeep > 0) {
         totalUpkeep += config.upkeep * building.level;
       }
     }
@@ -273,6 +290,25 @@ export class Grid {
     for (const building of this.buildings) {
       const adjWater = this.countAdjacentWater(building.gridX, building.gridY);
       grossIncome += Math.min(adjWater * 2, 4);
+    }
+
+    // Building synergy bonus — complementary neighbors boost income — "Ship It" Sam
+    for (const building of this.buildings) {
+      if (building.constructionProgress !== undefined && building.constructionProgress < 1) continue;
+      const synergies = BUILDING_SYNERGIES[building.type];
+      if (!synergies) continue;
+      const adj = this.getAdjacentBuildings(building.gridX, building.gridY);
+      let bestBonus = 0;
+      for (const syn of synergies) {
+        for (const nb of adj) {
+          if (syn.neighbors.includes(nb.type) && syn.bonus > bestBonus) {
+            bestBonus = syn.bonus;
+          }
+        }
+      }
+      if (bestBonus > 0) {
+        grossIncome += Math.floor(building.getIncome() * bestBonus);
+      }
     }
 
     // Utility coverage flat bonus — power plants & water towers — "Buttons" Boris

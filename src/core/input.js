@@ -25,6 +25,11 @@ export class InputHandler {
     this._longPressGridY = -1;
     this._suppressClick = false; // suppress click after long-press
 
+    // Drag-to-place state — "Ship It" Sam
+    this._dragPlacing = false;
+    this._lastDragCellX = -1;
+    this._lastDragCellY = -1;
+
     // Touch pan/zoom state -- "Lint" Linda
     this._touches = [];
     this._lastPinchDist = 0;
@@ -75,8 +80,26 @@ export class InputHandler {
     const tileW = renderer.tileWidth;
     const tileH = renderer.tileHeight;
 
-    const gridX = Math.floor(relX / tileW + relY / tileH);
-    const gridY = Math.floor(relY / tileH - relX / tileW);
+    let gridX = Math.floor(relX / tileW + relY / tileH);
+    let gridY = Math.floor(relY / tileH - relX / tileW);
+
+    // Reverse the rotation transform — "Juice" Jenny
+    const rot = camera ? camera.rotation : 0;
+    if (rot === 1) {
+      const gs = this.game.grid.width - 1;
+      const ox = gridX, oy = gridY;
+      gridX = oy;
+      gridY = gs - ox;
+    } else if (rot === 2) {
+      const gs = this.game.grid.width - 1;
+      gridX = gs - gridX;
+      gridY = gs - gridY;
+    } else if (rot === 3) {
+      const gs = this.game.grid.width - 1;
+      const ox = gridX, oy = gridY;
+      gridX = gs - oy;
+      gridY = ox;
+    }
 
     return { gridX, gridY };
   }
@@ -99,6 +122,20 @@ export class InputHandler {
     }
 
     this.hoveredCell = this.screenToGrid(e.clientX, e.clientY);
+
+    // Drag-to-place: place on each new tile entered — "Ship It" Sam
+    if (this._dragPlacing && this.hoveredCell) {
+      const { gridX, gridY } = this.hoveredCell;
+      if (gridX !== this._lastDragCellX || gridY !== this._lastDragCellY) {
+        this._lastDragCellX = gridX;
+        this._lastDragCellY = gridY;
+        if (this.game.placementMode === 'building' && this.game.selectedBuildingType) {
+          this.game.placeBuilding(gridX, gridY, this.game.selectedBuildingType);
+        } else if (this.game.placementMode === 'decoration' && this.game.selectedDecorationType) {
+          this.game.placeDecoration(gridX, gridY, this.game.selectedDecorationType);
+        }
+      }
+    }
   }
 
   onMouseDown(e) {
@@ -121,6 +158,17 @@ export class InputHandler {
         this._longPressGridX = gridX;
         this._longPressGridY = gridY;
         this.game.startDemolish(gridX, gridY);
+      } else if (this.game.placementMode === 'building' && this.game.selectedBuildingType) {
+        // Empty tile with building selected — start drag-to-place — "Ship It" Sam
+        this._dragPlacing = true;
+        this._lastDragCellX = gridX;
+        this._lastDragCellY = gridY;
+        this.game.placeBuilding(gridX, gridY, this.game.selectedBuildingType);
+      } else if (this.game.placementMode === 'decoration' && this.game.selectedDecorationType) {
+        this._dragPlacing = true;
+        this._lastDragCellX = gridX;
+        this._lastDragCellY = gridY;
+        this.game.placeDecoration(gridX, gridY, this.game.selectedDecorationType);
       }
     }
   }
@@ -129,6 +177,12 @@ export class InputHandler {
     if (this._dragging && e.button === this._dragButton) {
       this._dragging = false;
       this._dragButton = -1;
+    }
+
+    // Stop drag-to-place — "Ship It" Sam
+    if (e.button === 0 && this._dragPlacing) {
+      this._dragPlacing = false;
+      this._suppressClick = true;
     }
 
     // Release long-press — cancel demolish if not complete — "Buttons" Boris
@@ -247,6 +301,17 @@ export class InputHandler {
           this._longPressGridX = gridX;
           this._longPressGridY = gridY;
           this.game.startDemolish(gridX, gridY);
+        } else if (this.game.placementMode === 'building' && this.game.selectedBuildingType) {
+          // Touch drag-to-place — "Ship It" Sam
+          this._dragPlacing = true;
+          this._lastDragCellX = gridX;
+          this._lastDragCellY = gridY;
+          this.game.placeBuilding(gridX, gridY, this.game.selectedBuildingType);
+        } else if (this.game.placementMode === 'decoration' && this.game.selectedDecorationType) {
+          this._dragPlacing = true;
+          this._lastDragCellX = gridX;
+          this._lastDragCellY = gridY;
+          this.game.placeDecoration(gridX, gridY, this.game.selectedDecorationType);
         }
       }
     }
@@ -277,10 +342,30 @@ export class InputHandler {
       this._lastPinchDist = dist;
     }
 
+    // Touch drag-to-place on single-finger drag — "Ship It" Sam
+    if (touches.length === 1 && this._dragPlacing) {
+      const { gridX, gridY } = this.screenToGrid(touches[0].clientX, touches[0].clientY);
+      if (gridX !== this._lastDragCellX || gridY !== this._lastDragCellY) {
+        this._lastDragCellX = gridX;
+        this._lastDragCellY = gridY;
+        if (this.game.placementMode === 'building' && this.game.selectedBuildingType) {
+          this.game.placeBuilding(gridX, gridY, this.game.selectedBuildingType);
+        } else if (this.game.placementMode === 'decoration' && this.game.selectedDecorationType) {
+          this.game.placeDecoration(gridX, gridY, this.game.selectedDecorationType);
+        }
+      }
+    }
+
     this._touches = touches;
   }
 
   onTouchEnd(e) {
+    // Stop touch drag-to-place — "Ship It" Sam
+    if (this._dragPlacing) {
+      this._dragPlacing = false;
+      this._suppressClick = true;
+    }
+
     // Cancel demolish long-press on touch release — "Buttons" Boris
     if (this._longPressActive) {
       this._longPressActive = false;
